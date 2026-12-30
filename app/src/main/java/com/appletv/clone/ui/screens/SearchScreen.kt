@@ -243,15 +243,17 @@ fun SearchScreen(
             ) {
                 if (query.isNotBlank()) {
                     item(key = "autocomplete_row") {
+                        val suggestion = filtered.firstOrNull()?.title?.lowercase() ?: query
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clickable { query = suggestion }
                                 .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(painterResource(R.drawable.ic_sf_search), contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(18.dp))
-                            Text(query, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
+                            Text(suggestion, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }

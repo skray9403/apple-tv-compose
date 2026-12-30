@@ -30,6 +30,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -338,19 +340,28 @@ fun PlayerHudScreen(
 
     if (activeSheet == PlayerSheetType.AUDIO) {
         val tracks = listOf("Original: English", "Original: English AD")
+        val audioSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { activeSheet = PlayerSheetType.NONE },
+            sheetState = audioSheetState,
+            sheetMaxWidth = Dp.Unspecified,
             containerColor = colors.surfaceElevated,
             shape = AppleTVRadii.SheetTop
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 48.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Audio", color = colors.primaryText, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Audio",
+                    color = colors.primaryText,
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(Modifier.height(4.dp))
                 tracks.forEach { track ->
                     PlayerSheetOptionRow(
@@ -367,19 +378,28 @@ fun PlayerHudScreen(
     }
 
     if (activeSheet == PlayerSheetType.SUBTITLES) {
+        val subSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { activeSheet = PlayerSheetType.NONE },
+            sheetState = subSheetState,
+            sheetMaxWidth = Dp.Unspecified,
             containerColor = colors.surfaceElevated,
             shape = AppleTVRadii.SheetTop
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 48.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("Subtitles", color = colors.primaryText, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Subtitles",
+                    color = colors.primaryText,
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(Modifier.height(4.dp))
                 listOf("On (Mute)", "Off").forEach { mode ->
                     PlayerSheetOptionRow(
