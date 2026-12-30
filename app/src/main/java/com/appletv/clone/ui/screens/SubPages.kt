@@ -675,7 +675,7 @@ fun MlsMatchDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_sf_apple_tv_mark),
+                                painter = painterResource(R.drawable.ic_apple_tv_symbol),
                                 contentDescription = "Apple TV",
                                 tint = Color.White,
                                 modifier = Modifier.size(width = 24.dp, height = 14.dp)
