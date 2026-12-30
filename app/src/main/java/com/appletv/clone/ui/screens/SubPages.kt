@@ -670,11 +670,22 @@ fun MlsMatchDetailScreen(
                             MatchDetailCrest(match.awayCode, match.awayColor)
                         }
                         Spacer(Modifier.height(14.dp))
-                        Text(
-                            text = "MLS · ${match.venue}",
-                            color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sf_apple_tv_mark),
+                                contentDescription = "Apple TV",
+                                tint = Color.White,
+                                modifier = Modifier.size(width = 24.dp, height = 14.dp)
+                            )
+                            Text(
+                                text = "MLS · ${match.venue}",
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                         Spacer(Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(

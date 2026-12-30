@@ -95,9 +95,9 @@ fun AccountSettingsSubPage(
                         text = "Clear what you've watched from your devices.",
                         color = colors.secondaryText,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 12.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(26.dp))
                     Column(modifier = Modifier.fillMaxWidth().clip(AppleTVRadii.GroupedCard).background(colors.groupedCardBg)) {
                         SettingsNavRow(
                             title = "Sign Out",
@@ -298,7 +298,7 @@ fun DownloadLanguagesSubPage(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    .padding(horizontal = 16.dp, vertical = 20.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {

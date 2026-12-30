@@ -260,7 +260,7 @@ private fun SettingsRootList(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
                             .clickable { onNavigate(SettingsRoute.PRIVACY) }
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 12.dp, vertical = 18.dp)
                     )
                 }
             }
