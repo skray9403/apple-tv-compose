@@ -34,7 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appletv.clone.data.AppleTVAppState
@@ -61,7 +64,8 @@ fun SettingsScreen(
     ) {
         SubPageTopBar(
             title = "Settings",
-            isSolid = true,
+            scrollFraction = 1f,
+            showCast = false,
             showShare = false,
             onBack = onBack
         )
@@ -71,7 +75,6 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Profile Card
             item(key = "profile_card") {
                 Column(
                     modifier = Modifier
@@ -102,7 +105,6 @@ fun SettingsScreen(
                 }
             }
 
-            // DEVICE PREFERENCES
             item(key = "device_prefs") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -130,7 +132,12 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        text = "Allow TV shows and movies played on this device to influence your For You recommendations and update your Continue Watching across your devices.",
+                        text = buildAnnotatedString {
+                            append("Allow TV shows and movies played on this device to influence your For You recommendations and update your Continue Watching across your devices. ")
+                            withStyle(SpanStyle(color = colors.accentBlue, fontWeight = FontWeight.Medium)) {
+                                append("See how your data is managed...")
+                            }
+                        },
                         color = colors.secondaryText,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 12.dp)
@@ -138,7 +145,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Appearance Card
             item(key = "appearance_card") {
                 Column(
                     modifier = Modifier
@@ -154,7 +160,6 @@ fun SettingsScreen(
                 }
             }
 
-            // AUTO-PLAY
             item(key = "auto_play") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(

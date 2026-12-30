@@ -3,6 +3,7 @@ package com.appletv.clone.ui.screens
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,12 +47,12 @@ import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.ui.components.AppleTVHomeTopBar
+import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
 import com.appletv.clone.ui.components.ContinueWatchingCard
 import com.appletv.clone.ui.components.EditorialSpotlightCard
 import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.components.ShelfHeader
-import com.appletv.clone.ui.components.TvPlusMiniBadge
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
 import com.appletv.clone.ui.theme.AppleTVDimensions
@@ -87,7 +88,6 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 28.dp)
         ) {
-            // 1. Full-Bleed Hero Pager (640dp)
             item(key = "hero_pager") {
                 Box(
                     modifier = Modifier
@@ -128,8 +128,9 @@ fun HomeScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(AppleTVRadii.Pill)
-                                            .background(Color.White.copy(alpha = 0.16f))
-                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                            .background(Color.Black.copy(alpha = 0.52f))
+                                            .border(0.8.dp, Color.White.copy(alpha = 0.28f), AppleTVRadii.Pill)
+                                            .padding(horizontal = 13.dp, vertical = 4.dp)
                                     ) {
                                         Text(
                                             text = hero.eyebrow,
@@ -152,12 +153,12 @@ fun HomeScreen(
                                 Spacer(Modifier.height(8.dp))
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
-                                    TvPlusMiniBadge()
+                                    AppleTvCircleBadge()
                                     Text(
                                         text = "${hero.category} · ${hero.genre} · ${hero.rating}",
-                                        color = Color.White.copy(alpha = 0.85f),
+                                        color = Color.White.copy(alpha = 0.88f),
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }
@@ -171,9 +172,9 @@ fun HomeScreen(
                                             .height(48.dp)
                                             .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                                             .clip(AppleTVRadii.Pill)
-                                            .background(Color(0xFFEAEAEA))
+                                            .background(Color.White)
                                             .clickable { onPlayTitle(hero) }
-                                            .padding(horizontal = 24.dp),
+                                            .padding(horizontal = 28.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
@@ -210,7 +211,6 @@ fun HomeScreen(
                         }
                     }
 
-                    // Animated Capsule Page Indicator
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -221,14 +221,14 @@ fun HomeScreen(
                         repeat(heroItems.size) { idx ->
                             val selected = idx == pagerState.currentPage
                             val dotWidth by animateDpAsState(
-                                targetValue = if (selected) 18.dp else 6.dp,
+                                targetValue = if (selected) 24.dp else 6.dp,
                                 animationSpec = AppleTVMotion.snappyTapSpring(),
                                 label = "hero_dot"
                             )
                             Box(
                                 modifier = Modifier
                                     .width(dotWidth)
-                                    .height(6.dp)
+                                    .height(5.dp)
                                     .clip(AppleTVRadii.Pill)
                                     .background(if (selected) Color.White else Color.White.copy(alpha = 0.36f))
                             )
@@ -237,7 +237,6 @@ fun HomeScreen(
                 }
             }
 
-            // 2. Continue Watching Shelf
             item(key = "continue_watching") {
                 Spacer(Modifier.height(22.dp))
                 ShelfHeader(title = "Continue Watching on Apple TV")
@@ -252,7 +251,6 @@ fun HomeScreen(
                 }
             }
 
-            // 3. Top 10 Numbered Poster Shelf
             item(key = "top_10") {
                 Spacer(Modifier.height(26.dp))
                 ShelfHeader(title = "Top 10 on Apple TV")
@@ -271,7 +269,6 @@ fun HomeScreen(
                 }
             }
 
-            // 4. New Releases 2:3 Shelf
             item(key = "new_releases") {
                 Spacer(Modifier.height(26.dp))
                 ShelfHeader(title = "New Releases")
@@ -286,7 +283,6 @@ fun HomeScreen(
                 }
             }
 
-            // 5. Full-Width Editorial Spotlight Card (CODA)
             item(key = "editorial_spotlight") {
                 Spacer(Modifier.height(28.dp))
                 ShelfHeader(title = "Family Over Everything", showChevron = false)
@@ -297,7 +293,6 @@ fun HomeScreen(
                 )
             }
 
-            // 6. For You with Subtitle
             item(key = "for_you") {
                 Spacer(Modifier.height(28.dp))
                 ShelfHeader(
@@ -315,7 +310,6 @@ fun HomeScreen(
                 }
             }
 
-            // 7. Mood Boosters
             item(key = "mood_boosters") {
                 Spacer(Modifier.height(26.dp))
                 ShelfHeader(title = "Mood Boosters")

@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -28,20 +27,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SportsSoccer
-import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SportsSoccer
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,13 +46,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.appletv.clone.R
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.data.NavTab
 import com.appletv.clone.ui.motion.AppleTVMotion
@@ -113,16 +109,31 @@ fun TvPlusMiniBadge(
     modifier: Modifier = Modifier,
     darkText: Boolean = false
 ) {
-    val fg = if (darkText) Color.Black else Color.White
-    Text(
-        text = "tv+",
-        modifier = modifier,
-        color = fg.copy(alpha = 0.92f),
-        fontFamily = SFProRoundedFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
-        letterSpacing = (-0.4).sp
+    Icon(
+        painter = painterResource(R.drawable.ic_apple_tv_symbol),
+        contentDescription = "Apple TV",
+        tint = (if (darkText) Color.Black else Color.White).copy(alpha = 0.92f),
+        modifier = modifier.size(width = 24.dp, height = 16.dp)
     )
+}
+
+@Composable
+fun AppleTvCircleBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF1C1C1E))
+            .border(0.6.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_apple_tv_symbol),
+            contentDescription = "Apple TV",
+            tint = Color.White,
+            modifier = Modifier.size(width = 16.dp, height = 11.dp)
+        )
+    }
 }
 
 @Composable
@@ -154,14 +165,8 @@ fun AppleTVBottomBar(
         ) {
             NavTab.entries.forEach { tab ->
                 val selected = tab == activeTab
-                val icon: ImageVector = when (tab) {
-                    NavTab.APPLE_TV -> if (selected) Icons.Rounded.Tv else Icons.Outlined.Tv
-                    NavTab.MLS -> if (selected) Icons.Rounded.SportsSoccer else Icons.Outlined.SportsSoccer
-                    NavTab.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
-                    NavTab.SEARCH -> if (selected) Icons.Rounded.Search else Icons.Outlined.Search
-                }
                 val pillWidth by animateDpAsState(
-                    targetValue = if (selected) 60.dp else 0.dp,
+                    targetValue = if (selected) 62.dp else 0.dp,
                     animationSpec = AppleTVMotion.snappyTapSpring(),
                     label = "tab_pill_w"
                 )
@@ -193,19 +198,39 @@ fun AppleTVBottomBar(
                                     .background(colors.bottomBarActivePill)
                             )
                         }
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = tab.label,
-                            tint = contentColor,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        when (tab) {
+                            NavTab.APPLE_TV -> Icon(
+                                painter = painterResource(R.drawable.ic_apple_tv_symbol),
+                                contentDescription = tab.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(width = 28.dp, height = 19.dp)
+                            )
+                            NavTab.MLS -> Icon(
+                                painter = painterResource(R.drawable.ic_mls_crest),
+                                contentDescription = tab.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            NavTab.DOWNLOADS -> Icon(
+                                imageVector = if (selected) Icons.Rounded.ArrowCircleDown else Icons.Outlined.ArrowCircleDown,
+                                contentDescription = tab.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            NavTab.SEARCH -> Icon(
+                                imageVector = if (selected) Icons.Rounded.Search else Icons.Outlined.Search,
+                                contentDescription = tab.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = tab.label,
                         color = contentColor,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1
                     )
                 }
@@ -231,7 +256,7 @@ fun AppleTVHomeTopBar(
         label = "topbar_collapse"
     )
     val bgColor = colors.background.copy(alpha = collapseProgress)
-    val fgColor = if (collapseProgress > 0.55f) colors.primaryText else Color.White
+    val fgColor = lerp(Color.White, colors.primaryText, collapseProgress)
 
     Box(
         modifier = modifier
@@ -241,7 +266,6 @@ fun AppleTVHomeTopBar(
             .height(56.dp)
             .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)
     ) {
-        // Large left-aligned title when over hero
         Text(
             text = title,
             color = fgColor,
@@ -250,7 +274,6 @@ fun AppleTVHomeTopBar(
                 .align(Alignment.CenterStart)
                 .alpha(1f - collapseProgress)
         )
-        // Centered compact title when scrolled
         Text(
             text = title,
             color = fgColor,
@@ -307,61 +330,97 @@ fun AppleTVHomeTopBar(
 @Composable
 fun SubPageTopBar(
     title: String,
-    isSolid: Boolean,
+    scrollFraction: Float,
+    showCast: Boolean = false,
     showShare: Boolean = true,
     onBack: () -> Unit,
     onShare: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppleTVColors.current
-    val alpha by animateFloatAsState(
-        targetValue = if (isSolid) 1f else 0f,
-        animationSpec = AppleTVMotion.quickTween(),
-        label = "subpage_bar_alpha"
+    val f = scrollFraction.coerceIn(0f, 1f)
+    val fgColor = lerp(Color.White, colors.primaryText, f)
+    val discColor = lerp(
+        Color.Black.copy(alpha = 0.24f),
+        colors.surfaceElevated,
+        f
     )
-    val fgColor = if (alpha > 0.55f) colors.primaryText else Color.White
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.background.copy(alpha = alpha))
+            .background(colors.background.copy(alpha = f))
             .statusBarsPadding()
-            .height(52.dp)
-            .padding(horizontal = 12.dp)
+            .height(54.dp)
+            .padding(horizontal = 16.dp)
     ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = "Back",
-            tint = fgColor,
+        Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .size(40.dp)
+                .size(38.dp)
+                .applePressScale(0.92f)
                 .clip(CircleShape)
-                .clickable { onBack() }
-                .padding(8.dp)
-        )
+                .background(discColor)
+                .clickable { onBack() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                tint = fgColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
         Text(
             text = title,
-            color = fgColor,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = colors.primaryText,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .align(Alignment.Center)
-                .alpha(alpha)
+                .alpha(f)
         )
-        if (showShare) {
-            Icon(
-                imageVector = Icons.Rounded.Share,
-                contentDescription = "Share",
-                tint = fgColor,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable { onShare() }
-                    .padding(9.dp)
-            )
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showCast) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .applePressScale(0.92f)
+                        .clip(CircleShape)
+                        .background(discColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Cast,
+                        contentDescription = "Cast",
+                        tint = fgColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+            if (showShare) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .applePressScale(0.92f)
+                        .clip(CircleShape)
+                        .background(discColor)
+                        .clickable { onShare() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Share",
+                        tint = fgColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -618,7 +677,7 @@ fun EditorialSpotlightCard(
             )
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TvPlusMiniBadge()
+                AppleTvCircleBadge()
                 Text(
                     text = "${item.category} · ${item.genre}",
                     color = Color.White.copy(alpha = 0.82f),
@@ -637,33 +696,55 @@ fun TechBadgeRow(
     badges: List<String>,
     modifier: Modifier = Modifier
 ) {
+    val badgeTint = Color.White.copy(alpha = 0.78f)
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Text(
             text = "$year · $runtime · $rating",
-            color = Color.White.copy(alpha = 0.78f),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+            color = badgeTint,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium)
         )
-        badges.take(5).forEach { badge ->
-            val short = when (badge) {
-                "Dolby Vision" -> "DV"
-                "Dolby Atmos" -> "ATMOS"
-                else -> badge
-            }
-            Box(
-                modifier = Modifier
-                    .border(0.8.dp, Color.White.copy(alpha = 0.48f), AppleTVRadii.Badge)
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
-            ) {
-                Text(
-                    text = short,
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontFamily = SFProFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 8.sp
+        badges.forEach { badge ->
+            when (badge) {
+                "4K" -> Icon(
+                    painter = painterResource(R.drawable.badge_4k),
+                    contentDescription = "4K",
+                    tint = badgeTint,
+                    modifier = Modifier.size(width = 21.dp, height = 12.dp)
+                )
+                "Dolby Vision" -> Icon(
+                    painter = painterResource(R.drawable.badge_dolbyvision),
+                    contentDescription = "Dolby Vision",
+                    tint = badgeTint,
+                    modifier = Modifier.size(width = 29.dp, height = 12.dp)
+                )
+                "Dolby Atmos" -> Icon(
+                    painter = painterResource(R.drawable.badge_dolbyatmos),
+                    contentDescription = "Dolby Atmos",
+                    tint = badgeTint,
+                    modifier = Modifier.size(width = 29.dp, height = 12.dp)
+                )
+                "CC" -> Icon(
+                    painter = painterResource(R.drawable.badge_cc),
+                    contentDescription = "Closed Captions",
+                    tint = badgeTint,
+                    modifier = Modifier.size(width = 21.dp, height = 12.dp)
+                )
+                "SDH" -> Box(
+                    modifier = Modifier
+                        .border(0.9.dp, badgeTint, AppleTVRadii.Badge)
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                ) {
+                    Text("SDH", color = badgeTint, fontFamily = SFProFamily, fontWeight = FontWeight.Bold, fontSize = 7.5.sp)
+                }
+                "AD" -> Icon(
+                    painter = painterResource(R.drawable.badge_ad),
+                    contentDescription = "Audio Descriptions",
+                    tint = badgeTint,
+                    modifier = Modifier.size(width = 21.dp, height = 12.dp)
                 )
             }
         }

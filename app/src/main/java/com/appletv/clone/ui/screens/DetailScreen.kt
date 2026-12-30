@@ -47,22 +47,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.data.EpisodeItem
 import com.appletv.clone.data.ExtraClip
 import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
 import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.components.ShelfHeader
 import com.appletv.clone.ui.components.SubPageTopBar
 import com.appletv.clone.ui.components.TechBadgeRow
-import com.appletv.clone.ui.components.TvPlusMiniBadge
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
 import com.appletv.clone.ui.theme.AppleTVDimensions
@@ -81,9 +83,11 @@ fun DetailScreen(
 ) {
     val colors = LocalAppleTVColors.current
     val listState = rememberLazyListState()
-    val isTopBarSolid by remember {
+    // Continuous 0f..1f scroll-driven top bar reveal matching live Ted Lasso 3-frame scroll sequence
+    val topBarScrollFraction by remember {
         derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 440
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / 420f).coerceIn(0f, 1f)
         }
     }
 
@@ -107,7 +111,6 @@ fun DetailScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 32.dp)
         ) {
-            // 1. Dynamic Artwork-Tinted Hero Block
             item(key = "detail_hero") {
                 Box(
                     modifier = Modifier
@@ -137,8 +140,9 @@ fun DetailScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(AppleTVRadii.Pill)
-                                    .background(Color.White.copy(alpha = 0.16f))
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .background(Color.Black.copy(alpha = 0.52f))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.28f), AppleTVRadii.Pill)
+                                    .padding(horizontal = 13.dp, vertical = 4.dp)
                             ) {
                                 Text(
                                     text = title.eyebrow,
@@ -157,20 +161,19 @@ fun DetailScreen(
                             textAlign = TextAlign.Center,
                             letterSpacing = (-0.8).sp
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(7.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            TvPlusMiniBadge()
+                            AppleTvCircleBadge()
                             Text(
                                 text = "${title.category} · ${title.genre}",
-                                color = Color.White.copy(alpha = 0.85f),
+                                color = Color.White.copy(alpha = 0.88f),
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
                         Spacer(Modifier.height(16.dp))
-                        // Primary CTA + Circular Watchlist Row
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -184,7 +187,7 @@ fun DetailScreen(
                                     .clickable { onPlayEpisode(title, seasonEpisodes.firstOrNull()) }
                                     .padding(horizontal = 24.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
@@ -195,15 +198,15 @@ fun DetailScreen(
                                 if (title.resumeProgress > 0f && title.resumeRemaining != null) {
                                     Box(
                                         modifier = Modifier
-                                            .width(48.dp)
-                                            .height(4.dp)
+                                            .width(54.dp)
+                                            .height(6.dp)
                                             .clip(AppleTVRadii.Pill)
-                                            .background(Color.Black.copy(alpha = 0.18f))
+                                            .background(Color(0xFFE0E0E5))
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(title.resumeProgress)
-                                                .height(4.dp)
+                                                .height(6.dp)
                                                 .clip(AppleTVRadii.Pill)
                                                 .background(Color.Black)
                                         )
@@ -226,7 +229,7 @@ fun DetailScreen(
                                     .size(48.dp)
                                     .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .background(colors.scrimControlBg)
                                     .clickable { appState.toggleWatchlist(title.id) },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -240,7 +243,6 @@ fun DetailScreen(
                         }
 
                         Spacer(Modifier.height(18.dp))
-                        // 2-Line Synopsis + MORE
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -255,12 +257,19 @@ fun DetailScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "MORE",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(AppleTVRadii.Pill)
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "MORE",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
                         TechBadgeRow(
@@ -274,15 +283,14 @@ fun DetailScreen(
                 }
             }
 
-            // 2. Season Picker Pill + Episodes Shelf
             item(key = "episodes_shelf") {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
                 Box(modifier = Modifier.padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)) {
                     if (title.seasonsCount > 1) {
                         Row(
                             modifier = Modifier
                                 .clip(AppleTVRadii.Pill)
-                                .background(colors.accentBluePillBg)
+                                .background(colors.groupedCardBg)
                                 .clickable { showSeasonMenu = true }
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -346,7 +354,6 @@ fun DetailScreen(
                 }
             }
 
-            // 3. Trailers Shelf
             if (title.trailers.isNotEmpty()) {
                 item(key = "trailers_shelf") {
                     Spacer(Modifier.height(26.dp))
@@ -363,7 +370,6 @@ fun DetailScreen(
                 }
             }
 
-            // 4. Bonus Content Shelf
             if (title.bonusContent.isNotEmpty()) {
                 item(key = "bonus_shelf") {
                     Spacer(Modifier.height(26.dp))
@@ -380,7 +386,6 @@ fun DetailScreen(
                 }
             }
 
-            // 5. Related Shelf
             item(key = "related_shelf") {
                 Spacer(Modifier.height(26.dp))
                 ShelfHeader(title = "Related")
@@ -398,7 +403,6 @@ fun DetailScreen(
                 }
             }
 
-            // 6. Cardless Information / Languages / Accessibility Footer
             item(key = "detail_footer") {
                 Spacer(Modifier.height(30.dp))
                 Column(
@@ -434,14 +438,14 @@ fun DetailScreen(
 
         SubPageTopBar(
             title = title.title,
-            isSolid = isTopBarSolid,
+            scrollFraction = topBarScrollFraction,
+            showCast = true,
             showShare = true,
             onBack = onBack,
             modifier = Modifier.align(Alignment.TopCenter)
         )
     }
 
-    // MORE Synopsis ModalBottomSheet
     if (showMoreSynopsisSheet) {
         ModalBottomSheet(
             onDismissRequest = { showMoreSynopsisSheet = false },
@@ -472,7 +476,6 @@ fun DetailScreen(
         }
     }
 
-    // Episode Overflow Bottom Sheet
     activeEpisodeForSheet?.let { ep ->
         ModalBottomSheet(
             onDismissRequest = { activeEpisodeForSheet = null },
@@ -596,7 +599,25 @@ private fun EpisodeCardItem(
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(5.dp))
+                if (episode.progress > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .width(34.dp)
+                            .height(3.dp)
+                            .clip(AppleTVRadii.Pill)
+                            .background(Color.White.copy(alpha = 0.28f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(episode.progress.coerceIn(0.15f, 0.95f))
+                                .height(3.dp)
+                                .clip(AppleTVRadii.Pill)
+                                .background(Color.White)
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
                     text = "${episode.durationMin}m",
                     color = Color.White.copy(alpha = 0.85f),
@@ -682,17 +703,26 @@ private fun FooterMetaPair(label: String, value: String) {
 @Composable
 private fun AccessibilityBadgeBlock(badge: String, description: String) {
     val colors = LocalAppleTVColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(
-            modifier = Modifier
-                .border(1.dp, colors.secondaryText, AppleTVRadii.Badge)
-                .padding(horizontal = 5.dp, vertical = 2.dp)
-        ) {
-            Text(
-                text = badge,
-                color = colors.primaryText,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (badge == "AD") {
+            Icon(
+                painter = painterResource(R.drawable.badge_ad),
+                contentDescription = "Audio Descriptions",
+                tint = colors.primaryText,
+                modifier = Modifier.size(width = 24.dp, height = 14.dp)
             )
+        } else {
+            Box(
+                modifier = Modifier
+                    .border(1.dp, colors.secondaryText, AppleTVRadii.Badge)
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = badge,
+                    color = colors.primaryText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                )
+            }
         }
         Text(text = description, color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
     }
