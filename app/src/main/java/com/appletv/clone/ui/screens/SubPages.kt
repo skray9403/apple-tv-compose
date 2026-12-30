@@ -86,7 +86,7 @@ fun SeeAllShelfScreen(
                         .fillMaxWidth()
                         .height(68.dp)
                         .clickable { onSelectTitle(item) }
-                        .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        .padding(start = AppleTVDimensions.ScreenHorizontalPadding, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -631,7 +631,7 @@ fun MlsMatchDetailScreen(
             contentPadding = PaddingValues(bottom = 32.dp)
         ) {
             item(key = "match_hero") {
-                Box(modifier = Modifier.fillMaxWidth().height(580.dp)) {
+                Box(modifier = Modifier.fillMaxWidth().height(AppleTVDimensions.HeroHeight)) {
                     CinematicArtworkCanvas(
                         primary = match.homeColor,
                         secondary = Color(0xFF060E1A),

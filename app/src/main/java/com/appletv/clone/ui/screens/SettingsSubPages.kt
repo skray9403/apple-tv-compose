@@ -69,7 +69,7 @@ fun AccountSettingsSubPage(
                 }
             }
             item(key = "acct_sharing") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SettingsSectionHeader("SHARING WITH NON-APPLE DEVICES")
                     Column(modifier = Modifier.fillMaxWidth().clip(AppleTVRadii.GroupedCard).background(colors.groupedCardBg)) {
                         SettingsSwitchRow(
@@ -79,10 +79,10 @@ fun AccountSettingsSubPage(
                         )
                     }
                     Text(
-                        text = "Sharing what you watch on the Apple TV app lets you continue watching across devices and improves recommendations.",
+                        text = "Sharing what you watch on the Apple TV app lets you continue watching across devices, syncs your Watchlist, and improves personalized recommendations on non-Apple devices signed in to your Apple Account.",
                         color = colors.secondaryText,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 12.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
             }

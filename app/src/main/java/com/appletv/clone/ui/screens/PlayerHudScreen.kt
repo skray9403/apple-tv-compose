@@ -34,7 +34,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +79,15 @@ fun PlayerHudScreen(
     onSwitchTitle: (MediaTitle) -> Unit
 ) {
     val colors = LocalAppleTVColors.current
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        val activity = context as? Activity
+        val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose {
+            activity?.requestedOrientation = prevOrientation
+        }
+    }
     val totalSeconds = remember(episode) { (episode?.durationMin ?: 52) * 60 }
     var positionSeconds by remember(title.id, episode?.id) {
         mutableIntStateOf((totalSeconds * (episode?.progress ?: 0f)).toInt())

@@ -539,8 +539,8 @@ fun DetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 Text(
                     text = "EPISODE ${ep.episodeNumber}",
@@ -552,7 +552,7 @@ fun DetailScreen(
                     color = colors.primaryText,
                     style = MaterialTheme.typography.titleMedium
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
                 EpisodeActionSheetRow(R.drawable.ic_sf_downloads, "Download", colors.accentBlue) {
                     appState.addDownload(title, ep)
                     activeEpisodeForSheet = null

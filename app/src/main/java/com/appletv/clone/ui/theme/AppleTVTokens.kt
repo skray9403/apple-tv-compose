@@ -21,8 +21,8 @@ import com.appletv.clone.R
 
 enum class AppearanceMode(val label: String) {
     SYSTEM("System Theme"),
-    LIGHT("Light"),
-    DARK("Dark")
+    DARK("Dark"),
+    LIGHT("Light")
 }
 
 object AppleTVRadii {
@@ -42,7 +42,7 @@ object AppleTVDimensions {
     val CardGap = 12.dp
     val BottomBarHeight = 80.dp
     val TopBarHeight = 48.dp
-    val HeroHeight = 640.dp
+    val HeroHeight = 674.dp
     val Shelf16x9Width = 254.dp
     val EpisodeCardHeight = 205.dp
     val TrailerCardHeight = 179.dp

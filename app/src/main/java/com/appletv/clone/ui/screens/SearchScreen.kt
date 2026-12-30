@@ -25,6 +25,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -199,13 +202,19 @@ fun SearchScreen(
                     if (query.isEmpty()) {
                         Text("Shows, Movies and More", color = colors.tertiaryText, style = MaterialTheme.typography.bodyMedium)
                     }
+                    val searchFocusRequester = remember { FocusRequester() }
+                    LaunchedEffect(isSearchActive) {
+                        if (isSearchActive) {
+                            runCatching { searchFocusRequester.requestFocus() }
+                        }
+                    }
                     BasicTextField(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText, fontSize = 16.sp),
                         cursorBrush = SolidColor(colors.accentBlue),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester)
                     )
                 }
                 if (query.isNotEmpty()) {

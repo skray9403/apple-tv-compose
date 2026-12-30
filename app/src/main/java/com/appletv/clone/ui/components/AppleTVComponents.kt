@@ -823,18 +823,21 @@ fun CastToBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .padding(top = 4.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .padding(top = 12.dp, bottom = 60.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(28.dp)
         ) {
             Text(
                 text = "Cast To",
                 color = colors.primaryText,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                textAlign = TextAlign.Center
             )
             Text(
                 text = "No devices found.",
                 color = colors.secondaryText,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center
             )
         }
     }
