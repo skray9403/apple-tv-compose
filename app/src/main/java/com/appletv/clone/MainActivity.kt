@@ -360,16 +360,10 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        // Pure 1:1 iOS horizontal parallax slide (matching real Apple TV Settings)
                         val enter = settingsEnter.value.coerceIn(0f, 1f)
                         val d = settingsDrag.value.coerceIn(0f, 1f)
-                        val sign = if (settingsDragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                        val dragScale = lerp(1f, 0.90f, d)
-                        scaleX = dragScale
-                        scaleY = dragScale
-                        translationX = size.width * (1f - enter) + sign * d * overlayShiftMaxPx
-                        val corner = lerp(0f, overlayCornerMaxPx, d)
-                        shape = if (corner > 0.5f) RoundedCornerShape(corner) else RectangleShape
-                        clip = corner > 0.5f
+                        translationX = size.width * (1f - enter) + d * size.width * 0.65f
                     }
             ) {
                 SettingsScreen(
@@ -583,8 +577,11 @@ private fun ZoomRouteOverlay(
                 )
             }
             .graphicsLayer {
-                val p = zoomProgress.value.coerceIn(0f, 1f)
+                // Apple TV ZoomBackGesture: predictive-back drag pulls directly along the ZoomCard
+                // return trajectory toward the originating poster card Rect & corner radius.
+                val rawP = zoomProgress.value.coerceIn(0f, 1f)
                 val d = dragProgress.value.coerceIn(0f, 1f)
+                val p = (rawP * lerp(1f, 0.58f, d)).coerceIn(0f, 1f)
                 val cw = size.width.coerceAtLeast(1f)
                 val ch = size.height.coerceAtLeast(1f)
 
@@ -606,17 +603,16 @@ private fun ZoomRouteOverlay(
                     baseTy = lerp(srcCy - ch * 0.5f, 0f, p)
                     baseCorner = lerp(originCornerPx, 0f, p)
                 } else {
-                    baseScaleX = lerp(0.88f, 1f, p)
-                    baseScaleY = lerp(0.88f, 1f, p)
+                    baseScaleX = lerp(0.76f, 1f, p)
+                    baseScaleY = lerp(0.76f, 1f, p)
                     baseTx = 0f
-                    baseTy = lerp(fallbackShiftYPx, 0f, p)
+                    baseTy = lerp(fallbackShiftYPx * 2.2f, 0f, p)
                     baseCorner = lerp(fallbackCornerPx, 0f, p)
                 }
 
-                val dragScale = lerp(1f, 0.86f, d)
                 val edgeSign = if (dragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                scaleX = baseScaleX * dragScale
-                scaleY = baseScaleY * dragScale
+                scaleX = baseScaleX
+                scaleY = baseScaleY
                 translationX = baseTx + edgeSign * d * dragShiftMaxPx
                 translationY = baseTy + d * dragDropMaxPx
 

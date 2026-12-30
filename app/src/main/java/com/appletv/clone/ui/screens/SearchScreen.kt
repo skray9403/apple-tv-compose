@@ -249,26 +249,24 @@ fun SearchScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val p = searchBackProgress.value.coerceIn(0f, 1f)
-                        val s = lerp(1f, 0.90f, p)
-                        val sign = if (searchBackEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                        scaleX = s
-                        scaleY = s
-                        translationX = sign * p * shiftMaxPx
-                        translationY = p * dropMaxPx
-                        alpha = lerp(1f, 0.88f, p)
-                        val corner = lerp(0f, cornerMaxPx, p)
-                        shape = if (corner > 0.5f) RoundedCornerShape(corner) else RectangleShape
-                        clip = corner > 0.5f
-                    }
                     .background(colors.background)
                     .statusBarsPadding()
             ) {
+                // Apple TV minimalist Search header morph: full-bleed bg stays solid while only the
+                // search bar subtly scales & insets toward Search Landing's rounded search pill.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
+                        .graphicsLayer {
+                            val p = searchBackProgress.value.coerceIn(0f, 1f)
+                            val s = lerp(1f, 0.95f, p)
+                            val sign = if (searchBackEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                            scaleX = s
+                            scaleY = s
+                            translationX = sign * p * (shiftMaxPx * 0.62f)
+                            translationY = p * (dropMaxPx * 0.65f)
+                        }
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -331,7 +329,12 @@ fun SearchScreen(
                 )
 
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = searchBackProgress.value.coerceIn(0f, 1f)
+                            alpha = lerp(1f, 0.72f, p)
+                        },
                     contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
                     if (query.isNotBlank()) {

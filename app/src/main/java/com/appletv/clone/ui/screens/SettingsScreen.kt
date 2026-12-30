@@ -169,16 +169,10 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        // Pure 1:1 horizontal parallax slide (matching real Apple TV Settings sub-pages: +156px@30%, +580px@70%)
                         val enter = subEnterProgress.value.coerceIn(0f, 1f)
                         val d = subDragProgress.value.coerceIn(0f, 1f)
-                        val sign = if (subDragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                        val dragScale = lerp(1f, 0.90f, d)
-                        scaleX = dragScale
-                        scaleY = dragScale
-                        translationX = size.width * (1f - enter) + sign * d * subShiftMaxPx
-                        val corner = lerp(0f, cornerMaxPx, d)
-                        shape = if (corner > 0.5f) RoundedCornerShape(corner) else RectangleShape
-                        clip = corner > 0.5f
+                        translationX = size.width * (1f - enter) + d * size.width * 0.65f
                     }
                     .background(colors.background)
             ) {
