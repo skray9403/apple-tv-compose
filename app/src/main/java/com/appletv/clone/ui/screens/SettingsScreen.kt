@@ -1,6 +1,8 @@
 package com.appletv.clone.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -65,13 +67,19 @@ fun SettingsScreen(
             targetState = appState.settingsRoute,
             transitionSpec = {
                 if (targetState != SettingsRoute.ROOT && initialState == SettingsRoute.ROOT) {
-                    (slideInHorizontally(AppleTVMotion.mediumLowSpring()) { it / 4 } + fadeIn(AppleTVMotion.standardTween()))
-                        .togetherWith(fadeOut(AppleTVMotion.quickTween()))
+                    ContentTransform(
+                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { it },
+                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeOut(tween(220)),
+                        targetContentZIndex = 1f
+                    )
                 } else if (targetState == SettingsRoute.ROOT && initialState != SettingsRoute.ROOT) {
-                    fadeIn(AppleTVMotion.quickTween())
-                        .togetherWith(slideOutHorizontally(AppleTVMotion.mediumLowSpring()) { it / 4 } + fadeOut(AppleTVMotion.quickTween()))
+                    ContentTransform(
+                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeIn(tween(220)),
+                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { it },
+                        targetContentZIndex = 0f
+                    )
                 } else {
-                    fadeIn(AppleTVMotion.quickTween()).togetherWith(fadeOut(AppleTVMotion.quickTween()))
+                    fadeIn(AppleTVMotion.tabCrossfadeTween()).togetherWith(fadeOut(AppleTVMotion.tabCrossfadeTween()))
                 }
             },
             label = "settings_sub_route"

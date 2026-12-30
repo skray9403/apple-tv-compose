@@ -37,11 +37,17 @@ object AppleTVMotion {
     fun <T> softSheetSpring(): SpringSpec<T> = spring(dampingRatio = 1.0f, stiffness = 200f)
     fun <T> ambientDriftSpring(): SpringSpec<T> = spring(dampingRatio = 1.0f, stiffness = 50f)
 
-    // Verified DEX TweenSpec durations (Ltl1;->x0)
+    // Verified DEX TweenSpec durations (Ltl1;->x0) & ZoomTransition specs (Lmeb;/Lyeb;)
     fun <T> standardTween(): TweenSpec<T> = tween(300, easing = FastOutSlowInEasing)
     fun <T> quickTween(): TweenSpec<T> = tween(250, easing = StandardEase)
     fun <T> heroCrossfadeTween(): TweenSpec<T> = tween(600, easing = EaseOutCubic)
     fun <T> linearTween(durationMs: Int = 300): TweenSpec<T> = tween(durationMs, easing = LinearEasing)
+    fun <T> zoomSpring(): SpringSpec<T> = spring(dampingRatio = 1.0f, stiffness = 300f)
+    fun <T> zoomEnterTween(): TweenSpec<T> = tween(300, easing = AppleSnappyLift)
+    fun <T> zoomPageFadeIn(): TweenSpec<T> = tween(durationMillis = 160, delayMillis = 45, easing = EaseOutCubic)
+    fun <T> zoomExitTween(): TweenSpec<T> = tween(260, easing = BalancedEaseInOut)
+    fun <T> parallaxPushTween(): TweenSpec<T> = tween(300, easing = AppleSnappyLift)
+    fun <T> tabCrossfadeTween(): TweenSpec<T> = tween(150, easing = LinearEasing)
 
     // Verified press-scale float (0.95f x5 in DEX)
     const val CARD_PRESS_SCALE = 0.95f

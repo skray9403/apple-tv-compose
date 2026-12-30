@@ -6,8 +6,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -79,7 +83,36 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
             .fillMaxSize()
             .background(colors.background)
     ) {
-        when (val overlay = appState.activeOverlay) {
+        AnimatedContent(
+            targetState = appState.activeOverlay,
+            transitionSpec = {
+                when {
+                    targetState is AppOverlay.Settings && initialState == AppOverlay.None -> ContentTransform(
+                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { it },
+                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeOut(tween(220)),
+                        targetContentZIndex = 1f
+                    )
+                    targetState == AppOverlay.None && initialState is AppOverlay.Settings -> ContentTransform(
+                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeIn(tween(220)),
+                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { it },
+                        targetContentZIndex = 0f
+                    )
+                    targetState is AppOverlay.Player -> ContentTransform(
+                        targetContentEnter = scaleIn(AppleTVMotion.zoomEnterTween(), initialScale = 0.92f) + fadeIn(AppleTVMotion.zoomPageFadeIn()),
+                        initialContentExit = scaleOut(AppleTVMotion.zoomExitTween(), targetScale = 0.96f) + fadeOut(tween(180)),
+                        targetContentZIndex = 2f
+                    )
+                    initialState is AppOverlay.Player -> ContentTransform(
+                        targetContentEnter = scaleIn(AppleTVMotion.zoomExitTween(), initialScale = 0.96f) + fadeIn(tween(200)),
+                        initialContentExit = scaleOut(AppleTVMotion.zoomExitTween(), targetScale = 0.92f) + fadeOut(tween(220)),
+                        targetContentZIndex = 0f
+                    )
+                    else -> fadeIn(AppleTVMotion.tabCrossfadeTween()).togetherWith(fadeOut(AppleTVMotion.tabCrossfadeTween()))
+                }
+            },
+            label = "overlay_transition"
+        ) { overlay ->
+            when (overlay) {
             is AppOverlay.Settings -> {
                 SettingsScreen(
                     appState = appState,
@@ -103,14 +136,36 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
                         AnimatedContent(
                             targetState = Triple(appState.routeStack.size, appState.currentRoute, appState.activeTab),
                             transitionSpec = {
-                                if (targetState.first > initialState.first) {
-                                    (slideInHorizontally(AppleTVMotion.mediumLowSpring()) { it / 5 } + fadeIn(AppleTVMotion.standardTween()))
-                                        .togetherWith(fadeOut(AppleTVMotion.quickTween()))
-                                } else if (targetState.first < initialState.first) {
-                                    fadeIn(AppleTVMotion.quickTween())
-                                        .togetherWith(slideOutHorizontally(AppleTVMotion.mediumLowSpring()) { it / 5 } + fadeOut(AppleTVMotion.quickTween()))
-                                } else {
-                                    fadeIn(AppleTVMotion.quickTween()).togetherWith(fadeOut(AppleTVMotion.quickTween()))
+                                val isZoomPush = targetState.second is AppRoute.ShowDetail ||
+                                    targetState.second is AppRoute.EpisodeDetail ||
+                                    targetState.second is AppRoute.MlsMatchDetail ||
+                                    targetState.second is AppRoute.SearchCategory
+                                val isZoomPop = initialState.second is AppRoute.ShowDetail ||
+                                    initialState.second is AppRoute.EpisodeDetail ||
+                                    initialState.second is AppRoute.MlsMatchDetail ||
+                                    initialState.second is AppRoute.SearchCategory
+                                when {
+                                    targetState.first > initialState.first && isZoomPush -> ContentTransform(
+                                        targetContentEnter = scaleIn(AppleTVMotion.zoomEnterTween(), initialScale = 0.88f) + fadeIn(AppleTVMotion.zoomPageFadeIn()),
+                                        initialContentExit = scaleOut(AppleTVMotion.zoomEnterTween(), targetScale = 0.96f) + fadeOut(tween(180)),
+                                        targetContentZIndex = 1f
+                                    )
+                                    targetState.first < initialState.first && isZoomPop -> ContentTransform(
+                                        targetContentEnter = scaleIn(AppleTVMotion.zoomExitTween(), initialScale = 0.96f) + fadeIn(tween(200)),
+                                        initialContentExit = scaleOut(AppleTVMotion.zoomExitTween(), targetScale = 0.88f) + fadeOut(tween(220)),
+                                        targetContentZIndex = 0f
+                                    )
+                                    targetState.first > initialState.first -> ContentTransform(
+                                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { it },
+                                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeOut(tween(220)),
+                                        targetContentZIndex = 1f
+                                    )
+                                    targetState.first < initialState.first -> ContentTransform(
+                                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeIn(tween(220)),
+                                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { it },
+                                        targetContentZIndex = 0f
+                                    )
+                                    else -> fadeIn(AppleTVMotion.tabCrossfadeTween()).togetherWith(fadeOut(AppleTVMotion.tabCrossfadeTween()))
                                 }
                             },
                             label = "main_nav_transition"
@@ -242,6 +297,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
                         }
                     )
                 }
+            }
             }
         }
 
