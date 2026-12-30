@@ -51,6 +51,7 @@ import com.appletv.clone.ui.components.CinematicArtworkCanvas
 import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
+import com.appletv.clone.ui.motion.zoomSourceCard
 import com.appletv.clone.ui.theme.AppleTVDimensions
 import com.appletv.clone.ui.theme.AppleTVRadii
 import com.appletv.clone.ui.theme.LocalAppleTVColors
@@ -142,6 +143,13 @@ fun SearchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(2f / 3f)
+                            .zoomSourceCard(
+                                key = "cat:Apple TV",
+                                cornerRadius = 12.dp,
+                                artPrimary = Color(0xFF141416),
+                                artSecondary = Color(0xFF0A0A0C),
+                                artHighlight = Color(0xFF2C2C2E)
+                            )
                             .applePressScale()
                             .clip(AppleTVRadii.PrimaryCard)
                             .background(Color(0xFF141416))
@@ -156,6 +164,13 @@ fun SearchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(2f / 3f)
+                            .zoomSourceCard(
+                                key = "cat:MLS",
+                                cornerRadius = 12.dp,
+                                artPrimary = Color(0xFF0A2E5C),
+                                artSecondary = Color(0xFF041428),
+                                artHighlight = Color(0xFF1C5FA8)
+                            )
                             .applePressScale()
                             .clip(AppleTVRadii.PrimaryCard)
                             .background(Color(0xFF0A2E5C))

@@ -49,6 +49,7 @@ import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.data.NavTab
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
+import com.appletv.clone.ui.motion.zoomSourceCard
 import com.appletv.clone.ui.theme.AppleTVDimensions
 import com.appletv.clone.ui.theme.AppleTVRadii
 import com.appletv.clone.ui.theme.LocalAppleTVColors
@@ -513,6 +514,13 @@ fun ContinueWatchingCard(
         modifier = modifier
             .width(AppleTVDimensions.Shelf16x9Width)
             .aspectRatio(16f / 9.8f)
+            .zoomSourceCard(
+                key = "show:${item.id}",
+                cornerRadius = 12.dp,
+                artPrimary = item.artPrimary,
+                artSecondary = item.artSecondary,
+                artHighlight = item.artHighlight
+            )
             .applePressScale()
             .clip(AppleTVRadii.PrimaryCard)
             .clickable { onClick() }
@@ -601,6 +609,13 @@ fun PosterCarouselCard(
         modifier = modifier
             .width(width)
             .height(height)
+            .zoomSourceCard(
+                key = "show:${item.id}",
+                cornerRadius = 12.dp,
+                artPrimary = item.artPrimary,
+                artSecondary = item.artSecondary,
+                artHighlight = item.artHighlight
+            )
             .applePressScale()
             .clip(AppleTVRadii.PrimaryCard)
             .clickable { onClick() }
@@ -680,6 +695,13 @@ fun EditorialSpotlightCard(
             .fillMaxWidth()
             .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)
             .aspectRatio(0.82f)
+            .zoomSourceCard(
+                key = "show:${item.id}",
+                cornerRadius = 12.dp,
+                artPrimary = item.artPrimary,
+                artSecondary = item.artSecondary,
+                artHighlight = item.artHighlight
+            )
             .applePressScale(0.97f)
             .clip(AppleTVRadii.PrimaryCard)
             .clickable { onClick() }
