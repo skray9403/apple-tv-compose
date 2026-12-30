@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -111,18 +113,22 @@ private val DarkAppleColors = AppleTVColors(
 
 val LocalAppleTVColors = staticCompositionLocalOf { DarkAppleColors }
 
+@OptIn(ExperimentalTextApi::class)
 val SFProFamily = FontFamily(
-    Font(R.font.sf_pro_android_ui, FontWeight.Normal),
-    Font(R.font.sf_pro_android_ui, FontWeight.Medium),
-    Font(R.font.sf_pro_android_ui, FontWeight.SemiBold),
-    Font(R.font.sf_pro_android_ui, FontWeight.Bold),
-    Font(R.font.sf_pro_android_ui, FontWeight.Black)
+    Font(R.font.sf_pro_android_ui, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.sf_pro_android_ui, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(510))),
+    Font(R.font.sf_pro_android_ui, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.sf_pro_android_ui, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.sf_pro_android_ui, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
+    Font(R.font.sf_pro_android_ui, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(860)))
 )
 
+@OptIn(ExperimentalTextApi::class)
 val SFProRoundedFamily = FontFamily(
-    Font(R.font.sf_pro_rounded_android_ui, FontWeight.Medium),
-    Font(R.font.sf_pro_rounded_android_ui, FontWeight.SemiBold),
-    Font(R.font.sf_pro_rounded_android_ui, FontWeight.Bold)
+    Font(R.font.sf_pro_rounded_android_ui, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(510))),
+    Font(R.font.sf_pro_rounded_android_ui, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.sf_pro_rounded_android_ui, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.sf_pro_rounded_android_ui, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(860)))
 )
 
 val AppleTVTypography = Typography(

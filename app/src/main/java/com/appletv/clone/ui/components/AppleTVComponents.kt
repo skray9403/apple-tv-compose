@@ -340,9 +340,10 @@ fun SubPageTopBar(
     val colors = LocalAppleTVColors.current
     val f = scrollFraction.coerceIn(0f, 1f)
     val fgColor = lerp(Color.White, colors.primaryText, f)
+    val scrolledDisc = if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFEBEBF0)
     val discColor = lerp(
-        Color.Black.copy(alpha = 0.24f),
-        colors.surfaceElevated,
+        Color.Black.copy(alpha = 0.26f),
+        scrolledDisc,
         f
     )
 
@@ -735,10 +736,19 @@ fun TechBadgeRow(
                 )
                 "SDH" -> Box(
                     modifier = Modifier
-                        .border(0.9.dp, badgeTint, AppleTVRadii.Badge)
-                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                        .height(12.dp)
+                        .border(0.9.dp, badgeTint, RoundedCornerShape(2.5.dp))
+                        .padding(horizontal = 3.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("SDH", color = badgeTint, fontFamily = SFProFamily, fontWeight = FontWeight.Bold, fontSize = 7.5.sp)
+                    Text(
+                        text = "SDH",
+                        color = badgeTint,
+                        fontFamily = SFProFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 7.sp,
+                        lineHeight = 8.sp
+                    )
                 }
                 "AD" -> Icon(
                     painter = painterResource(R.drawable.badge_ad),

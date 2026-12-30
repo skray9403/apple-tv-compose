@@ -328,7 +328,7 @@ fun HomeScreen(
         AppleTVHomeTopBar(
             title = "Apple TV",
             isCollapsed = isTopBarCollapsed,
-            showMute = true,
+            showMute = false,
             isMuted = appState.heroMuted,
             onToggleMute = { appState.heroMuted = !appState.heroMuted },
             onOpenSettings = onOpenSettings,

@@ -1,6 +1,7 @@
 package com.appletv.clone.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import com.appletv.clone.data.MlsMatch
 import com.appletv.clone.ui.components.AppleTVHomeTopBar
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
 import com.appletv.clone.ui.components.ShelfHeader
+import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.TvPlusMiniBadge
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
@@ -119,16 +121,26 @@ fun MlsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TeamCrestColumn(heroMatch.homeCode, heroMatch.homeColor)
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(Color(0xB328282C), AppleTVRadii.Pill)
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.25f), AppleTVRadii.Pill)
+                                        .padding(horizontal = 12.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = if (appState.showSportScores) heroMatch.scoreText else "Final",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
                                 Text(
-                                    text = if (appState.showSportScores) heroMatch.scoreText else heroMatch.stage,
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Text(
-                                    text = heroMatch.datePill,
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    style = MaterialTheme.typography.labelSmall
+                                    text = "19 Dec",
+                                    color = Color.White.copy(alpha = 0.80f),
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             }
                             TeamCrestColumn(heroMatch.awayCode, heroMatch.awayColor)
@@ -138,7 +150,7 @@ fun MlsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            TvPlusMiniBadge()
+                            AppleTvCircleBadge()
                             Text(
                                 text = "MLS · ${heroMatch.datePill}",
                                 color = Color.White.copy(alpha = 0.85f),
