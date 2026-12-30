@@ -13,8 +13,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -53,6 +51,7 @@ import com.appletv.clone.data.AppRoute
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.data.NavTab
+import com.appletv.clone.data.SettingsRoute
 import com.appletv.clone.ui.components.AppleTVBottomBar
 import com.appletv.clone.ui.components.CastToBottomSheet
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
@@ -103,10 +102,16 @@ class MainActivity : ComponentActivity() {
 private fun AppleTVRoot(appState: AppleTVAppState) {
     val colors = LocalAppleTVColors.current
     val zoomRegistry = LocalZoomBoundsRegistry.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    // Enforce authentic Apple TV back hierarchy:
+    // CastSheet -> Passcode -> Settings Sub-page -> Settings Root -> Player -> RouteStack -> Non-Home Tab -> Apple TV Tab -> Exit
     val canGoBack = appState.showCastSheet ||
         appState.showPasscodeDialog ||
         appState.activeOverlay != AppOverlay.None ||
-        appState.routeStack.isNotEmpty()
+        appState.routeStack.isNotEmpty() ||
+        appState.activeTab != NavTab.APPLE_TV
 
     BackHandler(enabled = canGoBack) {
         when {
@@ -114,168 +119,317 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
             appState.activeOverlay == AppOverlay.Settings -> appState.closeSettingsOrPop()
             appState.activeOverlay != AppOverlay.None -> appState.activeOverlay = AppOverlay.None
             appState.routeStack.isNotEmpty() -> appState.popRoute()
+            appState.activeTab != NavTab.APPLE_TV -> appState.activeTab = NavTab.APPLE_TV
         }
     }
+
+    // Shared overlay animation progress so underlying main app stays live & reveals cleanly during Predictive Back
+    val settingsEnter = remember { Animatable(0f) }
+    val settingsDrag = remember { Animatable(0f) }
+    var settingsDragEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    var isClosingSettings by remember { mutableStateOf(false) }
+
+    val playerEnter = remember { Animatable(0f) }
+    val playerDrag = remember { Animatable(0f) }
+    var playerDragEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    var isClosingPlayer by remember { mutableStateOf(false) }
+
+    val isSettingsOpen = appState.activeOverlay == AppOverlay.Settings
+    val activePlayer = appState.activeOverlay as? AppOverlay.Player
+
+    fun dismissSettingsAnimated() {
+        if (isClosingSettings) return
+        isClosingSettings = true
+        scope.launch {
+            coroutineScope {
+                launch { settingsDrag.animateTo(0f, tween(160)) }
+                launch { settingsEnter.animateTo(0f, AppleTVMotion.parallaxPushTween()) }
+            }
+            appState.activeOverlay = AppOverlay.None
+            appState.settingsRoute = SettingsRoute.ROOT
+            isClosingSettings = false
+        }
+    }
+
+    fun dismissPlayerAnimated() {
+        if (isClosingPlayer) return
+        isClosingPlayer = true
+        scope.launch {
+            coroutineScope {
+                launch { playerDrag.animateTo(0f, tween(160)) }
+                launch { playerEnter.animateTo(0f, AppleTVMotion.zoomExitTween()) }
+            }
+            appState.activeOverlay = AppOverlay.None
+            isClosingPlayer = false
+        }
+    }
+
+    LaunchedEffect(isSettingsOpen) {
+        if (isSettingsOpen) {
+            isClosingSettings = false
+            settingsDrag.snapTo(0f)
+            settingsEnter.snapTo(0f)
+            settingsEnter.animateTo(1f, AppleTVMotion.parallaxPushTween())
+        } else {
+            settingsDrag.snapTo(0f)
+            settingsEnter.snapTo(0f)
+        }
+    }
+
+    LaunchedEffect(activePlayer != null) {
+        if (activePlayer != null) {
+            isClosingPlayer = false
+            playerDrag.snapTo(0f)
+            playerEnter.snapTo(0f)
+            playerEnter.animateTo(1f, AppleTVMotion.zoomEnterTween())
+        } else {
+            playerDrag.snapTo(0f)
+            playerEnter.snapTo(0f)
+        }
+    }
+
+    val overlayCornerMaxPx = with(density) { 28.dp.toPx() }
+    val overlayShiftMaxPx = with(density) { 24.dp.toPx() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
     ) {
-        AnimatedContent(
-            targetState = appState.activeOverlay,
-            transitionSpec = {
-                when {
-                    targetState is AppOverlay.Settings && initialState == AppOverlay.None -> ContentTransform(
-                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { it },
-                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeOut(tween(220)),
-                        targetContentZIndex = 1f
-                    )
-                    targetState == AppOverlay.None && initialState is AppOverlay.Settings -> ContentTransform(
-                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeIn(tween(220)),
-                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { it },
-                        targetContentZIndex = 0f
-                    )
-                    targetState is AppOverlay.Player -> ContentTransform(
-                        targetContentEnter = scaleIn(AppleTVMotion.zoomEnterTween(), initialScale = 0.92f) + fadeIn(AppleTVMotion.zoomPageFadeIn()),
-                        initialContentExit = scaleOut(AppleTVMotion.zoomExitTween(), targetScale = 0.96f) + fadeOut(tween(180)),
-                        targetContentZIndex = 2f
-                    )
-                    initialState is AppOverlay.Player -> ContentTransform(
-                        targetContentEnter = scaleIn(AppleTVMotion.zoomExitTween(), initialScale = 0.96f) + fadeIn(tween(200)),
-                        initialContentExit = scaleOut(AppleTVMotion.zoomExitTween(), targetScale = 0.92f) + fadeOut(tween(220)),
-                        targetContentZIndex = 0f
-                    )
-                    else -> fadeIn(AppleTVMotion.tabCrossfadeTween()).togetherWith(fadeOut(AppleTVMotion.tabCrossfadeTween()))
+        // Layer 0: Main App (Tabs + Route Stack + ZoomRouteOverlay + BottomBar)
+        // Always stays mounted underneath Settings/Player overlays so Predictive Back reveals it cleanly.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (isSettingsOpen) {
+                        val eff = (settingsEnter.value * (1f - settingsDrag.value * 0.65f)).coerceIn(0f, 1f)
+                        translationX = -size.width * 0.25f * eff
+                    } else if (activePlayer != null) {
+                        val eff = (playerEnter.value * (1f - playerDrag.value * 0.55f)).coerceIn(0f, 1f)
+                        val s = lerp(1f, 0.96f, eff)
+                        scaleX = s
+                        scaleY = s
+                    }
                 }
-            },
-            label = "overlay_transition"
-        ) { overlay ->
-            when (overlay) {
-                is AppOverlay.Settings -> {
-                    SettingsScreen(
-                        appState = appState,
-                        onBack = { appState.closeSettingsOrPop() }
-                    )
-                }
-                is AppOverlay.Player -> {
-                    PlayerHudScreen(
-                        title = overlay.title,
-                        episode = overlay.episode,
-                        appState = appState,
-                        onExit = { appState.activeOverlay = AppOverlay.None },
-                        onSwitchTitle = { newTitle ->
-                            appState.activeOverlay = AppOverlay.Player(newTitle, newTitle.episodes.firstOrNull())
+        ) {
+            var containerRootOffset by remember { mutableStateOf(Offset.Zero) }
+            var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+            val topRoute = appState.currentRoute
+            val isTopZoomable = topRoute != null && topRoute.isZoomRoute()
+            val baseStackSize = if (isTopZoomable) appState.routeStack.size - 1 else appState.routeStack.size
+            val baseRoute = if (isTopZoomable) {
+                appState.routeStack.getOrNull(appState.routeStack.lastIndex - 1)
+            } else {
+                topRoute
+            }
+
+            val activeZoomProgress = remember { Animatable(0f) }
+            val activeDragProgress = remember { Animatable(0f) }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            containerRootOffset = coords.positionInRoot()
+                            containerSize = coords.size
                         }
-                    )
-                }
-                AppOverlay.None -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        var containerRootOffset by remember { mutableStateOf(Offset.Zero) }
-                        var containerSize by remember { mutableStateOf(IntSize.Zero) }
-
-                        val topRoute = appState.currentRoute
-                        val isTopZoomable = topRoute != null && topRoute.isZoomRoute()
-                        val baseStackSize = if (isTopZoomable) appState.routeStack.size - 1 else appState.routeStack.size
-                        val baseRoute = if (isTopZoomable) {
-                            appState.routeStack.getOrNull(appState.routeStack.lastIndex - 1)
-                        } else {
-                            topRoute
+                    }
+            ) {
+                // Base Tab / Non-Zoomable Stack Screen
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (isTopZoomable) {
+                                val eff = (activeZoomProgress.value * (1f - activeDragProgress.value * 0.45f)).coerceIn(0f, 1f)
+                                val s = lerp(1f, 0.96f, eff)
+                                scaleX = s
+                                scaleY = s
+                            }
                         }
+                ) {
+                    AnimatedContent(
+                        targetState = Triple(baseStackSize, baseRoute, appState.activeTab),
+                        transitionSpec = {
+                            when {
+                                targetState.first > initialState.first -> ContentTransform(
+                                    targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { it },
+                                    initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeOut(tween(220)),
+                                    targetContentZIndex = 1f
+                                )
+                                targetState.first < initialState.first -> ContentTransform(
+                                    targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeIn(tween(220)),
+                                    initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { it },
+                                    targetContentZIndex = 0f
+                                )
+                                else -> fadeIn(AppleTVMotion.tabCrossfadeTween()).togetherWith(fadeOut(AppleTVMotion.tabCrossfadeTween()))
+                            }
+                        },
+                        label = "base_nav_transition"
+                    ) { (_, route, tab) ->
+                        RenderRouteOrTab(
+                            route = route,
+                            tab = tab,
+                            appState = appState,
+                            onBack = { appState.popRoute() }
+                        )
+                    }
 
-                        val activeZoomProgress = remember { Animatable(0f) }
-                        val activeDragProgress = remember { Animatable(0f) }
-
+                    if (isTopZoomable) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
                                 .fillMaxSize()
-                                .onGloballyPositioned { coords ->
-                                    if (coords.isAttached) {
-                                        containerRootOffset = coords.positionInRoot()
-                                        containerSize = coords.size
+                                .drawBehind {
+                                    val eff = (activeZoomProgress.value * (1f - activeDragProgress.value * 0.45f)).coerceIn(0f, 1f)
+                                    if (eff > 0.005f) {
+                                        drawRect(Color.Black.copy(alpha = 0.36f * eff))
                                     }
                                 }
-                        ) {
-                            // Layer 0: Underlying Tab or Non-Zoomable Stack Screen (recedes subtly during ZoomCard)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        if (isTopZoomable) {
-                                            val eff = (activeZoomProgress.value * (1f - activeDragProgress.value * 0.45f)).coerceIn(0f, 1f)
-                                            val s = lerp(1f, 0.96f, eff)
-                                            scaleX = s
-                                            scaleY = s
-                                        }
-                                    }
-                            ) {
-                                AnimatedContent(
-                                    targetState = Triple(baseStackSize, baseRoute, appState.activeTab),
-                                    transitionSpec = {
-                                        when {
-                                            targetState.first > initialState.first -> ContentTransform(
-                                                targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { it },
-                                                initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeOut(tween(220)),
-                                                targetContentZIndex = 1f
-                                            )
-                                            targetState.first < initialState.first -> ContentTransform(
-                                                targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeIn(tween(220)),
-                                                initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { it },
-                                                targetContentZIndex = 0f
-                                            )
-                                            else -> fadeIn(AppleTVMotion.tabCrossfadeTween()).togetherWith(fadeOut(AppleTVMotion.tabCrossfadeTween()))
-                                        }
-                                    },
-                                    label = "base_nav_transition"
-                                ) { (_, route, tab) ->
-                                    RenderRouteOrTab(
-                                        route = route,
-                                        tab = tab,
-                                        appState = appState,
-                                        onBack = { appState.popRoute() }
-                                    )
-                                }
-
-                                if (isTopZoomable) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .drawBehind {
-                                                val eff = (activeZoomProgress.value * (1f - activeDragProgress.value * 0.45f)).coerceIn(0f, 1f)
-                                                if (eff > 0.005f) {
-                                                    drawRect(Color.Black.copy(alpha = 0.36f * eff))
-                                                }
-                                            }
-                                    )
-                                }
-                            }
-
-                            // Layer 1: True Source-Card Rect ZoomCard + Interactive Predictive Back Drag
-                            if (isTopZoomable && topRoute != null) {
-                                key(topRoute) {
-                                    ZoomRouteOverlay(
-                                        route = topRoute,
-                                        appState = appState,
-                                        zoomRegistry = zoomRegistry,
-                                        containerRootOffset = containerRootOffset,
-                                        containerSize = containerSize,
-                                        zoomProgress = activeZoomProgress,
-                                        dragProgress = activeDragProgress
-                                    )
-                                }
-                            }
-                        }
-
-                        AppleTVBottomBar(
-                            activeTab = appState.activeTab,
-                            onSelectTab = { newTab ->
-                                appState.activeTab = newTab
-                                appState.clearRoutes()
-                            }
                         )
                     }
                 }
+
+                // True Source-Card Rect ZoomCard + Fixed Non-Freezing Predictive Back Drag
+                if (isTopZoomable && topRoute != null) {
+                    key(topRoute) {
+                        ZoomRouteOverlay(
+                            route = topRoute,
+                            appState = appState,
+                            zoomRegistry = zoomRegistry,
+                            containerRootOffset = containerRootOffset,
+                            containerSize = containerSize,
+                            zoomProgress = activeZoomProgress,
+                            dragProgress = activeDragProgress
+                        )
+                    }
+                }
+            }
+
+            AppleTVBottomBar(
+                activeTab = appState.activeTab,
+                onSelectTab = { newTab ->
+                    appState.activeTab = newTab
+                    appState.clearRoutes()
+                }
+            )
+        }
+
+        // Scrim over Layer 0 when Settings/Player overlay is open
+        if (isSettingsOpen || activePlayer != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val eff = if (isSettingsOpen) {
+                            (settingsEnter.value * (1f - settingsDrag.value * 0.65f)).coerceIn(0f, 1f)
+                        } else {
+                            (playerEnter.value * (1f - playerDrag.value * 0.55f)).coerceIn(0f, 1f)
+                        }
+                        if (eff > 0.005f) {
+                            drawRect(Color.Black.copy(alpha = 0.32f * eff))
+                        }
+                    }
+            )
+        }
+
+        // Layer 1: Settings Overlay with live Predictive Back (Root -> dismiss to previous tab)
+        if (isSettingsOpen) {
+            PredictiveBackHandler(
+                enabled = appState.settingsRoute == SettingsRoute.ROOT && !appState.showPasscodeDialog
+            ) { backEvents ->
+                try {
+                    backEvents.collect { event ->
+                        if (!isClosingSettings) {
+                            settingsDragEdge = event.swipeEdge
+                            settingsDrag.snapTo(event.progress.coerceIn(0f, 1f))
+                        }
+                    }
+                    dismissSettingsAnimated()
+                } catch (_: CancellationException) {
+                    scope.launch {
+                        settingsDrag.animateTo(0f, AppleTVMotion.zoomSpring())
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val enter = settingsEnter.value.coerceIn(0f, 1f)
+                        val d = settingsDrag.value.coerceIn(0f, 1f)
+                        val sign = if (settingsDragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                        val dragScale = lerp(1f, 0.90f, d)
+                        scaleX = dragScale
+                        scaleY = dragScale
+                        translationX = size.width * (1f - enter) + sign * d * overlayShiftMaxPx
+                        val corner = lerp(0f, overlayCornerMaxPx, d)
+                        shape = if (corner > 0.5f) RoundedCornerShape(corner) else RectangleShape
+                        clip = corner > 0.5f
+                    }
+            ) {
+                SettingsScreen(
+                    appState = appState,
+                    onBack = {
+                        if (appState.settingsRoute != SettingsRoute.ROOT) {
+                            appState.settingsRoute = SettingsRoute.ROOT
+                        } else {
+                            dismissSettingsAnimated()
+                        }
+                    }
+                )
+            }
+        }
+
+        // Layer 2: Player Overlay with live Predictive Back shrink/round
+        if (activePlayer != null) {
+            PredictiveBackHandler(enabled = !appState.showCastSheet) { backEvents ->
+                try {
+                    backEvents.collect { event ->
+                        if (!isClosingPlayer) {
+                            playerDragEdge = event.swipeEdge
+                            playerDrag.snapTo(event.progress.coerceIn(0f, 1f))
+                        }
+                    }
+                    dismissPlayerAnimated()
+                } catch (_: CancellationException) {
+                    scope.launch {
+                        playerDrag.animateTo(0f, AppleTVMotion.zoomSpring())
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val enter = playerEnter.value.coerceIn(0f, 1f)
+                        val d = playerDrag.value.coerceIn(0f, 1f)
+                        val sign = if (playerDragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                        val baseScale = lerp(0.92f, 1f, enter)
+                        val dragScale = lerp(1f, 0.86f, d)
+                        scaleX = baseScale * dragScale
+                        scaleY = baseScale * dragScale
+                        translationX = sign * d * overlayShiftMaxPx
+                        alpha = enter.coerceIn(0f, 1f)
+                        val corner = lerp(0f, overlayCornerMaxPx, d)
+                        shape = if (corner > 0.5f) RoundedCornerShape(corner) else RectangleShape
+                        clip = corner > 0.5f
+                    }
+            ) {
+                PlayerHudScreen(
+                    title = activePlayer.title,
+                    episode = activePlayer.episode,
+                    appState = appState,
+                    onExit = { dismissPlayerAnimated() },
+                    onSwitchTitle = { newTitle ->
+                        appState.activeOverlay = AppOverlay.Player(newTitle, newTitle.episodes.firstOrNull())
+                    }
+                )
             }
         }
 
@@ -338,38 +492,37 @@ private fun ZoomRouteOverlay(
         }
     }
 
+    // IMPORTANT: Keep `enabled` decoupled from `isClosing`, and launch both commit & cancel
+    // animations on `scope` (rememberCoroutineScope) so AndroidX cancelling this handler's
+    // ephemeral coroutine can NEVER freeze `dragProgress` mid-flight.
     PredictiveBackHandler(
-        enabled = !appState.showCastSheet && appState.activeOverlay == AppOverlay.None && !isClosing
+        enabled = !appState.showCastSheet && appState.activeOverlay == AppOverlay.None
     ) { backEvents ->
         try {
             backEvents.collect { event ->
-                zoomRegistry.transitionState = ZoomTransitionState.Dragging
-                dragEdge = event.swipeEdge
-                dragProgress.snapTo(event.progress.coerceIn(0f, 1f))
+                if (!isClosing) {
+                    zoomRegistry.transitionState = ZoomTransitionState.Dragging
+                    dragEdge = event.swipeEdge
+                    dragProgress.snapTo(event.progress.coerceIn(0f, 1f))
+                }
             }
-            // User committed the back gesture
-            isClosing = true
-            zoomRegistry.transitionState = ZoomTransitionState.Closing
-            coroutineScope {
-                launch { dragProgress.animateTo(0f, tween(180)) }
-                launch { zoomProgress.animateTo(0f, AppleTVMotion.zoomExitTween()) }
-            }
-            zoomRegistry.transitionState = ZoomTransitionState.Closed
-            zoomRegistry.activeZoomKey = null
-            appState.popRoute()
+            triggerAnimatedClose()
         } catch (_: CancellationException) {
-            // User cancelled the back gesture: spring back to Open
-            zoomRegistry.transitionState = ZoomTransitionState.Returning
-            dragProgress.animateTo(0f, AppleTVMotion.zoomSpring())
-            if (!isClosing) {
-                zoomRegistry.transitionState = ZoomTransitionState.Open
+            scope.launch {
+                if (!isClosing) {
+                    zoomRegistry.transitionState = ZoomTransitionState.Returning
+                    dragProgress.animateTo(0f, AppleTVMotion.zoomSpring())
+                    if (!isClosing) {
+                        zoomRegistry.transitionState = ZoomTransitionState.Open
+                    }
+                }
             }
         }
     }
 
     val edgeZonePx = with(density) { 28.dp.toPx() }
-    val dragShiftMaxPx = with(density) { 42.dp.toPx() }
-    val dragDropMaxPx = with(density) { 12.dp.toPx() }
+    val dragShiftMaxPx = with(density) { 18.dp.toPx() }
+    val dragDropMaxPx = with(density) { 10.dp.toPx() }
     val dragCornerMaxPx = with(density) { 28.dp.toPx() }
     val fallbackShiftYPx = with(density) { 24.dp.toPx() }
     val fallbackCornerPx = with(density) { 16.dp.toPx() }
@@ -460,7 +613,7 @@ private fun ZoomRouteOverlay(
                     baseCorner = lerp(fallbackCornerPx, 0f, p)
                 }
 
-                val dragScale = lerp(1f, 0.84f, d)
+                val dragScale = lerp(1f, 0.86f, d)
                 val edgeSign = if (dragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
                 scaleX = baseScaleX * dragScale
                 scaleY = baseScaleY * dragScale
@@ -472,7 +625,6 @@ private fun ZoomRouteOverlay(
                 clip = cornerPx > 0.5f
             }
     ) {
-        // Staged lockup bridge (Lmeb; lockupAlpha 0.07 -> 0.25)
         if (origin != null) {
             CinematicArtworkCanvas(
                 primary = origin.artPrimary,
@@ -487,7 +639,6 @@ private fun ZoomRouteOverlay(
             )
         }
 
-        // Destination page (Lmeb; pageAlpha 0.15 -> 0.33)
         Box(
             modifier = Modifier
                 .fillMaxSize()

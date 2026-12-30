@@ -1,7 +1,9 @@
 package com.appletv.clone.ui.screens
 
-import com.appletv.clone.R
-import androidx.compose.ui.res.painterResource
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,27 +26,36 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
@@ -56,6 +67,8 @@ import com.appletv.clone.ui.theme.AppleTVDimensions
 import com.appletv.clone.ui.theme.AppleTVRadii
 import com.appletv.clone.ui.theme.LocalAppleTVColors
 import com.appletv.clone.ui.theme.SFProRoundedFamily
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun SearchScreen(
@@ -64,8 +77,14 @@ fun SearchScreen(
     onOpenSettings: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     var query by rememberSaveable { mutableStateOf("") }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    val active = isSearchActive || query.isNotEmpty()
+
+    val searchBackProgress = remember { Animatable(0f) }
+    var searchBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
 
     val filtered = remember(query) {
         if (query.isBlank()) AppleTVCatalog.allTitles
@@ -76,14 +95,43 @@ fun SearchScreen(
         }
     }
 
-    Column(
+    // Intercept predictive back while Search Active is open so it smoothly shrinks/slides
+    // back to Search Landing instead of triggering system back-to-launcher.
+    PredictiveBackHandler(enabled = active) { backEvents ->
+        try {
+            backEvents.collect { event ->
+                searchBackEdge = event.swipeEdge
+                searchBackProgress.snapTo(event.progress.coerceIn(0f, 1f))
+            }
+            scope.launch {
+                searchBackProgress.animateTo(1f, tween(150))
+                query = ""
+                isSearchActive = false
+                searchBackProgress.snapTo(0f)
+            }
+        } catch (_: CancellationException) {
+            scope.launch {
+                searchBackProgress.animateTo(0f, AppleTVMotion.zoomSpring())
+            }
+        }
+    }
+
+    val shiftMaxPx = with(density) { 26.dp.toPx() }
+    val dropMaxPx = with(density) { 12.dp.toPx() }
+    val cornerMaxPx = with(density) { 24.dp.toPx() }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .statusBarsPadding()
     ) {
-        if (!isSearchActive && query.isEmpty()) {
-            // Default Search Header + Rounded Search Bar + 3-Col 2:3 Poster Grid
+        // Layer 0: Search Landing (always underneath so predictive back reveals it cleanly)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .statusBarsPadding()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -117,7 +165,10 @@ fun SearchScreen(
                     .height(52.dp)
                     .clip(AppleTVRadii.SearchBar)
                     .background(colors.searchBarBg)
-                    .clickable { isSearchActive = true }
+                    .clickable {
+                        scope.launch { searchBackProgress.snapTo(0f) }
+                        isSearchActive = true
+                    }
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -190,129 +241,157 @@ fun SearchScreen(
                     )
                 }
             }
-        } else {
-            // Active Search Bar (56dp full-width + hairline divider + Top Results 48x72dp rows)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_sf_arrow_back),
-                    contentDescription = "Back",
-                    tint = colors.primaryText,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            query = ""
-                            isSearchActive = false
-                        }
-                        .padding(7.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text("Shows, Movies and More", color = colors.tertiaryText, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    val searchFocusRequester = remember { FocusRequester() }
-                    LaunchedEffect(isSearchActive) {
-                        if (isSearchActive) {
-                            runCatching { searchFocusRequester.requestFocus() }
-                        }
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText, fontSize = 16.sp),
-                        cursorBrush = SolidColor(colors.accentBlue),
-                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester)
-                    )
-                }
-                if (query.isNotEmpty()) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_sf_xmark),
-                        contentDescription = "Clear",
-                        tint = colors.secondaryText,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable { query = "" }
-                            .padding(6.dp)
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(colors.divider)
-            )
+        }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 12.dp)
+        // Layer 1: Active Search Overlay (moves/scales smoothly with Predictive Back gesture)
+        if (active) {
+            val backDiscColor = if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFEBEBF0)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = searchBackProgress.value.coerceIn(0f, 1f)
+                        val s = lerp(1f, 0.90f, p)
+                        val sign = if (searchBackEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                        scaleX = s
+                        scaleY = s
+                        translationX = sign * p * shiftMaxPx
+                        translationY = p * dropMaxPx
+                        alpha = lerp(1f, 0.88f, p)
+                        val corner = lerp(0f, cornerMaxPx, p)
+                        shape = if (corner > 0.5f) RoundedCornerShape(corner) else RectangleShape
+                        clip = corner > 0.5f
+                    }
+                    .background(colors.background)
+                    .statusBarsPadding()
             ) {
-                if (query.isNotBlank()) {
-                    item(key = "autocomplete_row") {
-                        val suggestion = filtered.firstOrNull()?.title?.lowercase() ?: query
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(backDiscColor)
+                            .clickable {
+                                query = ""
+                                isSearchActive = false
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sf_arrow_back),
+                            contentDescription = "Back",
+                            tint = colors.primaryText,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (query.isEmpty()) {
+                            Text("Shows, Movies and More", color = colors.tertiaryText, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        val searchFocusRequester = remember { FocusRequester() }
+                        LaunchedEffect(isSearchActive) {
+                            if (isSearchActive) {
+                                runCatching { searchFocusRequester.requestFocus() }
+                            }
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText, fontSize = 16.sp),
+                            cursorBrush = SolidColor(colors.accentBlue),
+                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester)
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sf_xmark),
+                            contentDescription = "Clear",
+                            tint = colors.secondaryText,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable { query = "" }
+                                .padding(6.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(colors.divider)
+                )
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    if (query.isNotBlank()) {
+                        item(key = "autocomplete_row") {
+                            val suggestion = filtered.firstOrNull()?.title?.lowercase() ?: query
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { query = suggestion }
+                                    .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(painterResource(R.drawable.ic_sf_search), contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(18.dp))
+                                Text(suggestion, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                    }
+                    item(key = "top_results_header") {
+                        Text(
+                            text = "Top Results",
+                            color = colors.primaryText,
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 10.dp)
+                        )
+                    }
+                    items(filtered, key = { "res_${it.id}" }) { item ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { query = suggestion }
-                                .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                .clickable { onSelectTitle(item) }
+                                .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(painterResource(R.drawable.ic_sf_search), contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(18.dp))
-                            Text(suggestion, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
-                }
-                item(key = "top_results_header") {
-                    Text(
-                        text = "Top Results",
-                        color = colors.primaryText,
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 10.dp)
-                    )
-                }
-                items(filtered, key = { "res_${it.id}" }) { item ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectTitle(item) }
-                            .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(48.dp)
-                                .height(72.dp)
-                                .clip(AppleTVRadii.MiniPoster)
-                        ) {
-                            CinematicArtworkCanvas(
-                                primary = item.artPrimary,
-                                secondary = item.artSecondary,
-                                highlight = item.artHighlight,
-                                modifier = Modifier.fillMaxSize()
+                            Box(
+                                modifier = Modifier
+                                    .width(48.dp)
+                                    .height(72.dp)
+                                    .clip(AppleTVRadii.MiniPoster)
+                            ) {
+                                CinematicArtworkCanvas(
+                                    primary = item.artPrimary,
+                                    secondary = item.artSecondary,
+                                    highlight = item.artHighlight,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.height(2.dp))
+                                Text("${item.category} · ${item.genre}", color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sf_more_vert),
+                                contentDescription = "More",
+                                tint = colors.secondaryText,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(item.title, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(2.dp))
-                            Text("${item.category} · ${item.genre}", color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Icon(
-                            painter = painterResource(R.drawable.ic_sf_more_vert),
-                            contentDescription = "More",
-                            tint = colors.secondaryText,
-                            modifier = Modifier.size(20.dp)
-                        )
                     }
                 }
             }

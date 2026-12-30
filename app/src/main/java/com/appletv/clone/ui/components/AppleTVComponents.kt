@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +30,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,13 +67,15 @@ fun CinematicArtworkCanvas(
     modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = modifier.background(
-            Brush.linearGradient(
-                colors = listOf(primary, secondary),
-                start = Offset(0f, 0f),
-                end = Offset(900f, 1400f)
+        modifier = modifier
+            .clipToBounds()
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(primary, secondary),
+                    start = Offset(0f, 0f),
+                    end = Offset(900f, 1400f)
+                )
             )
-        )
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
@@ -170,8 +175,10 @@ fun AppleTVBottomBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(AppleTVRadii.Small)
-                        .clickable { onSelectTab(tab) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelectTab(tab) }
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center

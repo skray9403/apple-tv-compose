@@ -1,13 +1,9 @@
 package com.appletv.clone.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,16 +20,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -41,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.SettingsRoute
@@ -50,6 +59,8 @@ import com.appletv.clone.ui.theme.AppleTVDimensions
 import com.appletv.clone.ui.theme.AppleTVRadii
 import com.appletv.clone.ui.theme.LocalAppleTVColors
 import com.appletv.clone.ui.theme.SFProRoundedFamily
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -57,98 +68,182 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val isSubPage = appState.settingsRoute != SettingsRoute.ROOT
+
+    val subEnterProgress = remember { Animatable(0f) }
+    val subDragProgress = remember { Animatable(0f) }
+    var subDragEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    var isClosingSub by remember { mutableStateOf(false) }
+
+    fun closeSubPageAnimated() {
+        if (isClosingSub) return
+        isClosingSub = true
+        scope.launch {
+            subEnterProgress.animateTo(0f, AppleTVMotion.parallaxPushTween())
+            subDragProgress.snapTo(0f)
+            appState.settingsRoute = SettingsRoute.ROOT
+            isClosingSub = false
+        }
+    }
+
+    LaunchedEffect(appState.settingsRoute) {
+        if (appState.settingsRoute != SettingsRoute.ROOT) {
+            isClosingSub = false
+            subDragProgress.snapTo(0f)
+            subEnterProgress.snapTo(0f)
+            subEnterProgress.animateTo(1f, AppleTVMotion.parallaxPushTween())
+        } else {
+            subDragProgress.snapTo(0f)
+            subEnterProgress.snapTo(0f)
+        }
+    }
+
+    PredictiveBackHandler(enabled = isSubPage && !appState.showPasscodeDialog) { backEvents ->
+        try {
+            backEvents.collect { event ->
+                if (!isClosingSub) {
+                    subDragEdge = event.swipeEdge
+                    subDragProgress.snapTo(event.progress.coerceIn(0f, 1f))
+                }
+            }
+            if (!isClosingSub) {
+                isClosingSub = true
+                scope.launch {
+                    subEnterProgress.animateTo(0f, tween(220))
+                    subDragProgress.snapTo(0f)
+                    appState.settingsRoute = SettingsRoute.ROOT
+                    isClosingSub = false
+                }
+            }
+        } catch (_: CancellationException) {
+            scope.launch {
+                subDragProgress.animateTo(0f, AppleTVMotion.zoomSpring())
+            }
+        }
+    }
+
+    val cornerMaxPx = with(density) { 24.dp.toPx() }
+    val subShiftMaxPx = with(density) { 28.dp.toPx() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
     ) {
-        AnimatedContent(
-            targetState = appState.settingsRoute,
-            transitionSpec = {
-                if (targetState != SettingsRoute.ROOT && initialState == SettingsRoute.ROOT) {
-                    ContentTransform(
-                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { it },
-                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeOut(tween(220)),
-                        targetContentZIndex = 1f
-                    )
-                } else if (targetState == SettingsRoute.ROOT && initialState != SettingsRoute.ROOT) {
-                    ContentTransform(
-                        targetContentEnter = slideInHorizontally(AppleTVMotion.parallaxPushTween()) { -it / 3 } + fadeIn(tween(220)),
-                        initialContentExit = slideOutHorizontally(AppleTVMotion.parallaxPushTween()) { it },
-                        targetContentZIndex = 0f
-                    )
-                } else {
-                    fadeIn(AppleTVMotion.tabCrossfadeTween()).togetherWith(fadeOut(AppleTVMotion.tabCrossfadeTween()))
+        // Layer 0: Settings Root (stays mounted underneath sub-pages with parallax recede)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (isSubPage) {
+                        val eff = (subEnterProgress.value * (1f - subDragProgress.value * 0.65f)).coerceIn(0f, 1f)
+                        translationX = -size.width * 0.25f * eff
+                    }
                 }
-            },
-            label = "settings_sub_route"
-        ) { route ->
-            when (route) {
-                SettingsRoute.ROOT -> SettingsRootList(
-                    appState = appState,
-                    onBack = onBack,
-                    onNavigate = { appState.settingsRoute = it }
+        ) {
+            SettingsRootList(
+                appState = appState,
+                onBack = onBack,
+                onNavigate = { appState.settingsRoute = it }
+            )
+            if (isSubPage) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            val eff = (subEnterProgress.value * (1f - subDragProgress.value * 0.65f)).coerceIn(0f, 1f)
+                            if (eff > 0.005f) {
+                                drawRect(Color.Black.copy(alpha = 0.20f * eff))
+                            }
+                        }
                 )
-                SettingsRoute.ACCOUNT -> AccountSettingsSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
-                SettingsRoute.APPEARANCE -> AppearanceSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
-                SettingsRoute.AUDIO_LANGUAGE -> AudioLanguageSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
-                SettingsRoute.SIGN_LANGUAGE -> SignLanguageSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
-                SettingsRoute.STREAM_MOBILE -> QualityPickerSubPage(
-                    title = "Mobile Data Streaming",
-                    selected = appState.streamMobileQuality,
-                    options = listOf(
-                        "High Quality" to "Stream uses more data",
-                        "Automatic" to "Optimised based on your data plan"
-                    ),
-                    footer = "Automatic gives you the highest quality stream for your network connection while helping conserve your mobile data plan.",
-                    onSelect = { appState.streamMobileQuality = it },
-                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
-                )
-                SettingsRoute.STREAM_WIFI -> QualityPickerSubPage(
-                    title = "Wi-Fi Streaming",
-                    selected = appState.streamWifiQuality,
-                    options = listOf(
-                        "High Quality" to "Stream uses more data",
-                        "Data Saver" to "Stream up to 1GB/hour"
-                    ),
-                    footer = "High Dynamic Range (HDR) videos and Dolby Atmos audio are available only with High Quality.",
-                    onSelect = { appState.streamWifiQuality = it },
-                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
-                )
-                SettingsRoute.DL_MOBILE -> QualityPickerSubPage(
-                    title = "Mobile Data Downloads",
-                    selected = appState.downloadMobileQuality,
-                    options = listOf(
-                        "High Quality" to "Slower download, uses more storage",
-                        "Fast Downloads" to "Faster download, uses less storage"
-                    ),
-                    footer = "High Dynamic Range (HDR) videos and Dolby Atmos audio are available only with High Quality.",
-                    onSelect = { appState.downloadMobileQuality = it },
-                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
-                )
-                SettingsRoute.DL_WIFI -> QualityPickerSubPage(
-                    title = "Wi-Fi Downloads",
-                    selected = appState.downloadWifiQuality,
-                    options = listOf(
-                        "High Quality" to "Slower download, uses more storage",
-                        "Fast Downloads" to "Faster download, uses less storage"
-                    ),
-                    footer = "High Dynamic Range (HDR) videos and Dolby Atmos audio are available only with High Quality.",
-                    onSelect = { appState.downloadWifiQuality = it },
-                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
-                )
-                SettingsRoute.DL_LANGUAGES -> DownloadLanguagesSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
-                SettingsRoute.PRIVACY -> InfoTextSubPage(
-                    title = "Apple TV App & Privacy",
-                    body = "The Apple TV app is designed to protect your information and enable you to choose what you share. Play history, watchlist items, and preferences are synced across your devices using your Apple Account when enabled in Device Preferences.",
-                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
-                )
-                SettingsRoute.DIAGNOSTICS -> InfoTextSubPage(
-                    title = "About Diagnostics & Privacy",
-                    body = "Apple would like your help to improve the quality and performance of the Apple TV app. Analytics data may include hardware specifications, performance telemetry, and app usage statistics, none of which identifies you personally.",
-                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
-                )
+            }
+        }
+
+        // Layer 1: Active Settings Sub-Page with live Predictive Back slide/scale
+        if (isSubPage) {
+            val route = appState.settingsRoute
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val enter = subEnterProgress.value.coerceIn(0f, 1f)
+                        val d = subDragProgress.value.coerceIn(0f, 1f)
+                        val sign = if (subDragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                        val dragScale = lerp(1f, 0.90f, d)
+                        scaleX = dragScale
+                        scaleY = dragScale
+                        translationX = size.width * (1f - enter) + sign * d * subShiftMaxPx
+                        val corner = lerp(0f, cornerMaxPx, d)
+                        shape = if (corner > 0.5f) RoundedCornerShape(corner) else RectangleShape
+                        clip = corner > 0.5f
+                    }
+                    .background(colors.background)
+            ) {
+                when (route) {
+                    SettingsRoute.ROOT -> Unit
+                    SettingsRoute.ACCOUNT -> AccountSettingsSubPage(appState) { closeSubPageAnimated() }
+                    SettingsRoute.APPEARANCE -> AppearanceSubPage(appState) { closeSubPageAnimated() }
+                    SettingsRoute.AUDIO_LANGUAGE -> AudioLanguageSubPage(appState) { closeSubPageAnimated() }
+                    SettingsRoute.SIGN_LANGUAGE -> SignLanguageSubPage(appState) { closeSubPageAnimated() }
+                    SettingsRoute.STREAM_MOBILE -> QualityPickerSubPage(
+                        title = "Mobile Data Streaming",
+                        selected = appState.streamMobileQuality,
+                        options = listOf(
+                            "High Quality" to "Stream uses more data",
+                            "Automatic" to "Optimised based on your data plan"
+                        ),
+                        footer = "Automatic gives you the highest quality stream for your network connection while helping conserve your mobile data plan.",
+                        onSelect = { appState.streamMobileQuality = it },
+                        onBack = { closeSubPageAnimated() }
+                    )
+                    SettingsRoute.STREAM_WIFI -> QualityPickerSubPage(
+                        title = "Wi-Fi Streaming",
+                        selected = appState.streamWifiQuality,
+                        options = listOf(
+                            "High Quality" to "Stream uses more data",
+                            "Data Saver" to "Stream up to 1GB/hour"
+                        ),
+                        footer = "High Dynamic Range (HDR) videos and Dolby Atmos audio are available only with High Quality.",
+                        onSelect = { appState.streamWifiQuality = it },
+                        onBack = { closeSubPageAnimated() }
+                    )
+                    SettingsRoute.DL_MOBILE -> QualityPickerSubPage(
+                        title = "Mobile Data Downloads",
+                        selected = appState.downloadMobileQuality,
+                        options = listOf(
+                            "High Quality" to "Slower download, uses more storage",
+                            "Fast Downloads" to "Faster download, uses less storage"
+                        ),
+                        footer = "High Dynamic Range (HDR) videos and Dolby Atmos audio are available only with High Quality.",
+                        onSelect = { appState.downloadMobileQuality = it },
+                        onBack = { closeSubPageAnimated() }
+                    )
+                    SettingsRoute.DL_WIFI -> QualityPickerSubPage(
+                        title = "Wi-Fi Downloads",
+                        selected = appState.downloadWifiQuality,
+                        options = listOf(
+                            "High Quality" to "Slower download, uses more storage",
+                            "Fast Downloads" to "Faster download, uses less storage"
+                        ),
+                        footer = "High Dynamic Range (HDR) videos and Dolby Atmos audio are available only with High Quality.",
+                        onSelect = { appState.downloadWifiQuality = it },
+                        onBack = { closeSubPageAnimated() }
+                    )
+                    SettingsRoute.DL_LANGUAGES -> DownloadLanguagesSubPage(appState) { closeSubPageAnimated() }
+                    SettingsRoute.PRIVACY -> InfoTextSubPage(
+                        title = "Apple TV App & Privacy",
+                        body = "The Apple TV app is designed to protect your information and enable you to choose what you share. Play history, watchlist items, and preferences are synced across your devices using your Apple Account when enabled in Device Preferences.",
+                        onBack = { closeSubPageAnimated() }
+                    )
+                    SettingsRoute.DIAGNOSTICS -> InfoTextSubPage(
+                        title = "About Diagnostics & Privacy",
+                        body = "Apple would like your help to improve the quality and performance of the Apple TV app. Analytics data may include hardware specifications, performance telemetry, and app usage statistics, none of which identifies you personally.",
+                        onBack = { closeSubPageAnimated() }
+                    )
+                }
             }
         }
 
