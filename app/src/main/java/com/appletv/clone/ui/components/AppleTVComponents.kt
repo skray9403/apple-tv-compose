@@ -737,7 +737,7 @@ fun TechBadgeRow(
                 "SDH" -> Box(
                     modifier = Modifier
                         .height(12.dp)
-                        .border(0.9.dp, badgeTint, RoundedCornerShape(2.5.dp))
+                        .border(0.9.dp, badgeTint, AppleTVRadii.Badge)
                         .padding(horizontal = 3.dp),
                     contentAlignment = Alignment.Center
                 ) {
