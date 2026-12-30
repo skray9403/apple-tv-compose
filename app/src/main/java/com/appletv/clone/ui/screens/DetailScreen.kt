@@ -1,0 +1,699 @@
+package com.appletv.clone.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.appletv.clone.data.AppleTVAppState
+import com.appletv.clone.data.AppleTVCatalog
+import com.appletv.clone.data.EpisodeItem
+import com.appletv.clone.data.ExtraClip
+import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.ui.components.CinematicArtworkCanvas
+import com.appletv.clone.ui.components.PosterCarouselCard
+import com.appletv.clone.ui.components.ShelfHeader
+import com.appletv.clone.ui.components.SubPageTopBar
+import com.appletv.clone.ui.components.TechBadgeRow
+import com.appletv.clone.ui.components.TvPlusMiniBadge
+import com.appletv.clone.ui.motion.AppleTVMotion
+import com.appletv.clone.ui.motion.applePressScale
+import com.appletv.clone.ui.theme.AppleTVDimensions
+import com.appletv.clone.ui.theme.AppleTVRadii
+import com.appletv.clone.ui.theme.LocalAppleTVColors
+import com.appletv.clone.ui.theme.SFProFamily
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetailScreen(
+    title: MediaTitle,
+    appState: AppleTVAppState,
+    onBack: () -> Unit,
+    onSelectRelated: (MediaTitle) -> Unit,
+    onPlayEpisode: (MediaTitle, EpisodeItem?) -> Unit
+) {
+    val colors = LocalAppleTVColors.current
+    val listState = rememberLazyListState()
+    val isTopBarSolid by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 440
+        }
+    }
+
+    var selectedSeason by remember(title.id) { mutableIntStateOf(1) }
+    var showSeasonMenu by remember { mutableStateOf(false) }
+    var showMoreSynopsisSheet by remember { mutableStateOf(false) }
+    var activeEpisodeForSheet by remember { mutableStateOf<EpisodeItem?>(null) }
+
+    val seasonEpisodes = remember(title.id, selectedSeason) {
+        title.episodes.filter { it.seasonNumber == selectedSeason }
+    }
+    val inWatchlist = appState.isInWatchlist(title.id)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 32.dp)
+        ) {
+            // 1. Dynamic Artwork-Tinted Hero Block
+            item(key = "detail_hero") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(645.dp)
+                ) {
+                    CinematicArtworkCanvas(
+                        primary = title.artPrimary,
+                        secondary = title.artSecondary,
+                        highlight = title.artHighlight,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(AppleTVMotion.heroScrimBrush(title.heroTint))
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)
+                            .padding(bottom = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (!title.eyebrow.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(AppleTVRadii.Pill)
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = title.eyebrow,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        Text(
+                            text = title.title,
+                            color = Color.White,
+                            fontFamily = SFProFamily,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 36.sp,
+                            textAlign = TextAlign.Center,
+                            letterSpacing = (-0.8).sp
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TvPlusMiniBadge()
+                            Text(
+                                text = "${title.category} · ${title.genre}",
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        // Primary CTA + Circular Watchlist Row
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                                    .clip(AppleTVRadii.Pill)
+                                    .background(Color.White)
+                                    .clickable { onPlayEpisode(title, seasonEpisodes.firstOrNull()) }
+                                    .padding(horizontal = 24.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                if (title.resumeProgress > 0f && title.resumeRemaining != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(48.dp)
+                                            .height(4.dp)
+                                            .clip(AppleTVRadii.Pill)
+                                            .background(Color.Black.copy(alpha = 0.18f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(title.resumeProgress)
+                                                .height(4.dp)
+                                                .clip(AppleTVRadii.Pill)
+                                                .background(Color.Black)
+                                        )
+                                    }
+                                    Text(
+                                        text = title.resumeRemaining,
+                                        color = Color.Black,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                } else {
+                                    Text(
+                                        text = title.resumeLabel,
+                                        color = Color.Black,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .clickable { appState.toggleWatchlist(title.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (inWatchlist) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = "Watchlist",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(18.dp))
+                        // 2-Line Synopsis + MORE
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showMoreSynopsisSheet = true },
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Text(
+                                text = title.synopsis,
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "MORE",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        TechBadgeRow(
+                            year = title.year,
+                            runtime = title.runtimeLabel,
+                            rating = title.rating,
+                            badges = title.badges,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // 2. Season Picker Pill + Episodes Shelf
+            item(key = "episodes_shelf") {
+                Spacer(Modifier.height(18.dp))
+                Box(modifier = Modifier.padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)) {
+                    if (title.seasonsCount > 1) {
+                        Row(
+                            modifier = Modifier
+                                .clip(AppleTVRadii.Pill)
+                                .background(colors.accentBluePillBg)
+                                .clickable { showSeasonMenu = true }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Season $selectedSeason",
+                                color = colors.accentBlue,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Select season",
+                                tint = colors.accentBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showSeasonMenu,
+                            onDismissRequest = { showSeasonMenu = false },
+                            modifier = Modifier
+                                .background(colors.popoverBg)
+                                .width(156.dp)
+                        ) {
+                            for (s in 1..title.seasonsCount) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Season $s",
+                                            color = if (s == selectedSeason) colors.accentBlue else colors.primaryText,
+                                            fontWeight = if (s == selectedSeason) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        selectedSeason = s
+                                        showSeasonMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Season 1",
+                            color = colors.primaryText,
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                ) {
+                    items(seasonEpisodes, key = { it.id }) { ep ->
+                        EpisodeCardItem(
+                            episode = ep,
+                            onClick = { onPlayEpisode(title, ep) },
+                            onMore = { activeEpisodeForSheet = ep }
+                        )
+                    }
+                }
+            }
+
+            // 3. Trailers Shelf
+            if (title.trailers.isNotEmpty()) {
+                item(key = "trailers_shelf") {
+                    Spacer(Modifier.height(26.dp))
+                    ShelfHeader(title = "Trailers")
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                    ) {
+                        items(title.trailers, key = { it.id }) { clip ->
+                            ExtraClipCard(clip = clip, onClick = { onPlayEpisode(title, null) })
+                        }
+                    }
+                }
+            }
+
+            // 4. Bonus Content Shelf
+            if (title.bonusContent.isNotEmpty()) {
+                item(key = "bonus_shelf") {
+                    Spacer(Modifier.height(26.dp))
+                    ShelfHeader(title = "Bonus Content")
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                    ) {
+                        items(title.bonusContent, key = { it.id }) { clip ->
+                            ExtraClipCard(clip = clip, onClick = { onPlayEpisode(title, null) })
+                        }
+                    }
+                }
+            }
+
+            // 5. Related Shelf
+            item(key = "related_shelf") {
+                Spacer(Modifier.height(26.dp))
+                ShelfHeader(title = "Related")
+                Spacer(Modifier.height(12.dp))
+                val related = remember(title.id) {
+                    AppleTVCatalog.allTitles.filter { it.id != title.id }.take(6)
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                ) {
+                    items(related, key = { "rel_${it.id}" }) { item ->
+                        PosterCarouselCard(item = item, onClick = { onSelectRelated(item) })
+                    }
+                }
+            }
+
+            // 6. Cardless Information / Languages / Accessibility Footer
+            item(key = "detail_footer") {
+                Spacer(Modifier.height(30.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Information", color = colors.primaryText, style = MaterialTheme.typography.headlineSmall)
+                    FooterMetaPair("Rated", title.rating)
+                    FooterMetaPair("Content Advisories", title.contentAdvisory)
+                    FooterMetaPair("Region of Origin", title.regionOfOrigin)
+
+                    Spacer(Modifier.height(6.dp))
+                    Text("Languages", color = colors.primaryText, style = MaterialTheme.typography.headlineSmall)
+                    FooterMetaPair("Original Audio", title.originalAudio)
+                    FooterMetaPair("Audio", title.audioLanguages)
+                    FooterMetaPair("Subtitles", title.subtitleLanguages)
+
+                    Spacer(Modifier.height(6.dp))
+                    Text("Accessibility", color = colors.primaryText, style = MaterialTheme.typography.headlineSmall)
+                    AccessibilityBadgeBlock(
+                        badge = "SDH",
+                        description = "Subtitles for the deaf and hard of hearing (SDH) refer to subtitles in the original language with the addition of relevant non-dialogue information."
+                    )
+                    AccessibilityBadgeBlock(
+                        badge = "AD",
+                        description = "Audio descriptions (AD) refer to a narration track describing what is happening on screen to provide context for those who are blind or have low vision."
+                    )
+                }
+            }
+        }
+
+        SubPageTopBar(
+            title = title.title,
+            isSolid = isTopBarSolid,
+            showShare = true,
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
+
+    // MORE Synopsis ModalBottomSheet
+    if (showMoreSynopsisSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSynopsisSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surfaceElevated,
+            shape = AppleTVRadii.SheetTop
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 36.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = title.title,
+                    color = colors.primaryText,
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = title.synopsis,
+                    color = colors.secondaryText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    // Episode Overflow Bottom Sheet
+    activeEpisodeForSheet?.let { ep ->
+        ModalBottomSheet(
+            onDismissRequest = { activeEpisodeForSheet = null },
+            containerColor = colors.surfaceElevated,
+            shape = AppleTVRadii.SheetTop
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp)
+            ) {
+                Text(
+                    text = "S${ep.seasonNumber}, E${ep.episodeNumber} · ${ep.title}",
+                    color = colors.primaryText,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AppleTVRadii.Small)
+                        .clickable {
+                            appState.addDownload(title, ep)
+                            activeEpisodeForSheet = null
+                        }
+                        .padding(vertical = 14.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, tint = colors.accentBlue)
+                    Text("Download Episode", color = colors.primaryText, style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AppleTVRadii.Small)
+                        .clickable {
+                            onPlayEpisode(title, ep)
+                            activeEpisodeForSheet = null
+                        }
+                        .padding(vertical = 14.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.primaryText)
+                    Text("Play Episode", color = colors.primaryText, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeCardItem(
+    episode: EpisodeItem,
+    onClick: () -> Unit,
+    onMore: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(AppleTVDimensions.Shelf16x9Width)
+            .height(AppleTVDimensions.EpisodeCardHeight)
+            .applePressScale()
+            .clip(AppleTVRadii.PrimaryCard)
+            .clickable { onClick() }
+    ) {
+        CinematicArtworkCanvas(
+            primary = episode.accentTop,
+            secondary = episode.accentBottom,
+            highlight = Color.White.copy(alpha = 0.25f),
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.38f to Color.Black.copy(alpha = 0.55f),
+                        0.62f to Color(0xFF141416).copy(alpha = 0.94f),
+                        1.0f to Color(0xFF141416)
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(12.dp)
+        ) {
+            Text(
+                text = "EPISODE ${episode.episodeNumber}",
+                color = Color.White.copy(alpha = 0.65f),
+                style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = episode.title,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = episode.synopsis,
+                color = Color.White.copy(alpha = 0.72f),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "${episode.durationMin}m",
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "More",
+                    tint = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .clickable { onMore() }
+                        .padding(2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtraClipCard(
+    clip: ExtraClip,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(AppleTVDimensions.Shelf16x9Width)
+            .height(AppleTVDimensions.TrailerCardHeight)
+            .applePressScale()
+            .clip(AppleTVRadii.PrimaryCard)
+            .clickable { onClick() }
+    ) {
+        CinematicArtworkCanvas(
+            primary = clip.accentTop,
+            secondary = clip.accentBottom,
+            highlight = Color.White.copy(alpha = 0.2f),
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.55f to Color.Black.copy(alpha = 0.35f),
+                        1.0f to Color.Black.copy(alpha = 0.88f)
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(12.dp)
+        ) {
+            Text(
+                text = clip.title,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Text(clip.durationLabel, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FooterMetaPair(label: String, value: String) {
+    val colors = LocalAppleTVColors.current
+    Column {
+        Text(text = label, color = colors.primaryText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+        Spacer(Modifier.height(2.dp))
+        Text(text = value, color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun AccessibilityBadgeBlock(badge: String, description: String) {
+    val colors = LocalAppleTVColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .border(1.dp, colors.secondaryText, AppleTVRadii.Badge)
+                .padding(horizontal = 5.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = badge,
+                color = colors.primaryText,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+        Text(text = description, color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
+    }
+}
