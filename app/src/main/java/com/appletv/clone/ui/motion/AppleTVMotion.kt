@@ -48,6 +48,9 @@ object AppleTVMotion {
     fun <T> zoomExitTween(): TweenSpec<T> = tween(260, easing = BalancedEaseInOut)
     fun <T> parallaxPushTween(): TweenSpec<T> = tween(300, easing = AppleSnappyLift)
     fun <T> tabCrossfadeTween(): TweenSpec<T> = tween(150, easing = LinearEasing)
+    fun zoomDragProgress(rawDrag: Float): Float = EmphasizedDecel.transform(rawDrag.coerceIn(0f, 1f))
+    fun zoomHeaderAlpha(zoomP: Float, dragP: Float): Float =
+        (StandardEase.transform(zoomP.coerceIn(0f, 1f)) * (1f - dragP.coerceIn(0f, 1f) * 1.15f)).coerceIn(0f, 1f)
 
     // Verified press-scale float (0.95f x5 in DEX)
     const val CARD_PRESS_SCALE = 0.95f

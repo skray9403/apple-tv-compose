@@ -79,7 +79,9 @@ fun DetailScreen(
     onOpenTrailers: (String, MediaTitle, List<ExtraClip>) -> Unit = { _, _, _ -> },
     onOpenCastCrew: (MediaTitle) -> Unit = {},
     onOpenPerson: (CastMember) -> Unit = {},
-    onOpenRelatedAll: (List<MediaTitle>) -> Unit = {}
+    onOpenRelatedAll: (List<MediaTitle>) -> Unit = {},
+    hideInlineTopBar: Boolean = false,
+    onTopBarScrollFractionChanged: (Float) -> Unit = {}
 ) {
     val colors = LocalAppleTVColors.current
     val listState = rememberLazyListState()
@@ -89,6 +91,9 @@ fun DetailScreen(
             if (listState.firstVisibleItemIndex > 0) 1f
             else (listState.firstVisibleItemScrollOffset / 420f).coerceIn(0f, 1f)
         }
+    }
+    androidx.compose.runtime.LaunchedEffect(topBarScrollFraction) {
+        onTopBarScrollFractionChanged(topBarScrollFraction)
     }
 
     var selectedSeason by remember(title.id) { mutableIntStateOf(1) }
@@ -283,6 +288,7 @@ fun DetailScreen(
                 }
             }
 
+            if (!title.category.equals("Movie", ignoreCase = true) && seasonEpisodes.isNotEmpty()) {
             item(key = "episodes_shelf") {
                 Spacer(Modifier.height(16.dp))
                 Box(modifier = Modifier.padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)) {
@@ -352,6 +358,8 @@ fun DetailScreen(
                         )
                     }
                 }
+            }
+
             }
 
             if (title.trailers.isNotEmpty()) {
@@ -487,15 +495,21 @@ fun DetailScreen(
             }
         }
 
-        SubPageTopBar(
-            title = title.title,
-            scrollFraction = topBarScrollFraction,
-            showCast = true,
-            showShare = true,
-            onBack = onBack,
-            onCast = { appState.showCastSheet = true },
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
+        if (!hideInlineTopBar) {
+            SubPageTopBar(
+                title = title.title,
+                scrollFraction = topBarScrollFraction,
+                showCast = true,
+                showDownload = true,
+                showShare = true,
+                onBack = onBack,
+                onCast = { appState.showCastSheet = true },
+                onDownload = {
+                    title.episodes.firstOrNull()?.let { appState.addDownload(title, it) }
+                },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
     }
 
     if (showMoreSynopsisSheet) {

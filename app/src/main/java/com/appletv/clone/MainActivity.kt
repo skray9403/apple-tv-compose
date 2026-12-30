@@ -28,6 +28,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import com.appletv.clone.data.SettingsRoute
 import com.appletv.clone.ui.components.AppleTVBottomBar
 import com.appletv.clone.ui.components.CastToBottomSheet
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
+import com.appletv.clone.ui.components.SubPageTopBar
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.LocalZoomBoundsRegistry
 import com.appletv.clone.ui.motion.ZoomBoundsRegistry
@@ -76,6 +78,7 @@ import com.appletv.clone.ui.screens.SearchScreen
 import com.appletv.clone.ui.screens.SeeAllShelfScreen
 import com.appletv.clone.ui.screens.SettingsScreen
 import com.appletv.clone.ui.screens.TrailersListScreen
+import com.appletv.clone.ui.theme.AppleTVDimensions
 import com.appletv.clone.ui.theme.AppleTVTheme
 import com.appletv.clone.ui.theme.LocalAppleTVColors
 import kotlinx.coroutines.CancellationException
@@ -517,11 +520,16 @@ private fun ZoomRouteOverlay(
     val edgeZonePx = with(density) { 28.dp.toPx() }
     val dragShiftMaxPx = with(density) { 18.dp.toPx() }
     val dragDropMaxPx = with(density) { 10.dp.toPx() }
-    val dragCornerMaxPx = with(density) { 28.dp.toPx() }
+    val dragCornerMaxPx = with(density) { AppleTVDimensions.ZoomDragCornerRadius.toPx() }
+    val dragElevationMaxPx = with(density) { AppleTVDimensions.ZoomDragElevation.toPx() }
+    val topSafeInsetPx = with(density) { AppleTVDimensions.ZoomTopSafeInset.toPx() }
+    val bottomSafeInsetPx = with(density) { AppleTVDimensions.ZoomBottomSafeInset.toPx() }
     val fallbackShiftYPx = with(density) { 24.dp.toPx() }
     val fallbackCornerPx = with(density) { 16.dp.toPx() }
     val originCornerPx = with(density) { (origin?.cornerRadius ?: 12.dp).toPx() }
+    var detailTopBarScroll by remember(route) { mutableFloatStateOf(0f) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -577,11 +585,12 @@ private fun ZoomRouteOverlay(
                 )
             }
             .graphicsLayer {
-                // Apple TV ZoomBackGesture: predictive-back drag pulls directly along the ZoomCard
-                // return trajectory toward the originating poster card Rect & corner radius.
+                // Apple TV ZoomBackGesture (Lafb;): DEX EmphasizedDecel drag curve with
+                // scale-compensated 28dp rounded corners, elevation shadow, and bottom-bar safe clamp.
                 val rawP = zoomProgress.value.coerceIn(0f, 1f)
-                val d = dragProgress.value.coerceIn(0f, 1f)
-                val p = (rawP * lerp(1f, 0.58f, d)).coerceIn(0f, 1f)
+                val rawD = dragProgress.value.coerceIn(0f, 1f)
+                val d = AppleTVMotion.zoomDragProgress(rawD)
+                val p = (rawP * lerp(1f, 0.62f, d)).coerceIn(0f, 1f)
                 val cw = size.width.coerceAtLeast(1f)
                 val ch = size.height.coerceAtLeast(1f)
 
@@ -593,8 +602,8 @@ private fun ZoomRouteOverlay(
 
                 if (origin != null && origin.boundsInRoot.width > 10f && origin.boundsInRoot.height > 10f) {
                     val rel = origin.boundsInRoot.translate(-containerRootOffset)
-                    val sx0 = (rel.width / cw).coerceIn(0.18f, 1f)
-                    val sy0 = (rel.height / ch).coerceIn(0.12f, 1f)
+                    val sx0 = (rel.width / cw).coerceIn(0.22f, 1f)
+                    val sy0 = (rel.height / ch).coerceIn(0.16f, 1f)
                     baseScaleX = lerp(sx0, 1f, p)
                     baseScaleY = lerp(sy0, 1f, p)
                     val srcCx = rel.left + rel.width * 0.5f
@@ -614,11 +623,27 @@ private fun ZoomRouteOverlay(
                 scaleX = baseScaleX
                 scaleY = baseScaleY
                 translationX = baseTx + edgeSign * d * dragShiftMaxPx
-                translationY = baseTy + d * dragDropMaxPx
 
-                val cornerPx = maxOf(baseCorner, lerp(0f, dragCornerMaxPx, d))
-                shape = if (cornerPx > 0.5f) RoundedCornerShape(cornerPx) else RectangleShape
-                clip = cornerPx > 0.5f
+                val rawTy = baseTy + d * dragDropMaxPx
+                val halfScaledH = ch * baseScaleY * 0.5f
+                val minTy = topSafeInsetPx + halfScaledH - ch * 0.5f
+                val maxTy = (ch - bottomSafeInsetPx) - halfScaledH - ch * 0.5f
+                translationY = if (rawD > 0.01f && !isClosing && minTy <= maxTy) {
+                    rawTy.coerceIn(minTy, maxTy)
+                } else {
+                    rawTy
+                }
+
+                val visualScale = minOf(baseScaleX, baseScaleY).coerceAtLeast(0.45f)
+                val targetCornerPx = maxOf(baseCorner, lerp(0f, dragCornerMaxPx, d))
+                val compensatedCornerPx = targetCornerPx / visualScale
+                shape = if (compensatedCornerPx > 0.5f) RoundedCornerShape(compensatedCornerPx) else RectangleShape
+                clip = compensatedCornerPx > 0.5f
+                shadowElevation = if (compensatedCornerPx > 0.5f) {
+                    lerp(0f, dragElevationMaxPx, maxOf(d, (1f - rawP).coerceIn(0f, 1f)))
+                } else {
+                    0f
+                }
             }
     ) {
         if (origin != null) {
@@ -629,8 +654,8 @@ private fun ZoomRouteOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val p = zoomProgress.value.coerceIn(0f, 1f)
-                        alpha = (1f - ((p - 0.07f) / 0.18f)).coerceIn(0f, 1f)
+                        val effP = (zoomProgress.value.coerceIn(0f, 1f) * lerp(1f, 0.62f, dragProgress.value.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+                        alpha = (1f - ((effP - 0.08f) / 0.30f)).coerceIn(0f, 1f)
                     }
             )
         }
@@ -639,17 +664,41 @@ private fun ZoomRouteOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val p = zoomProgress.value.coerceIn(0f, 1f)
-                    alpha = ((p - 0.15f) / 0.18f).coerceIn(0f, 1f)
+                    val effP = (zoomProgress.value.coerceIn(0f, 1f) * lerp(1f, 0.62f, dragProgress.value.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+                    alpha = ((effP - 0.14f) / 0.28f).coerceIn(0f, 1f)
                 }
         ) {
             RenderRouteOrTab(
                 route = route,
                 tab = appState.activeTab,
                 appState = appState,
-                onBack = { triggerAnimatedClose() }
+                onBack = { triggerAnimatedClose() },
+                hideDetailInlineTopBar = route is AppRoute.ShowDetail,
+                onDetailTopBarScroll = { detailTopBarScroll = it }
             )
         }
+    }
+
+    // Pinned Detail Top Bar outside scaling card (matches real Apple TV header crossfade)
+    if (route is AppRoute.ShowDetail) {
+        SubPageTopBar(
+            title = route.title.title,
+            scrollFraction = detailTopBarScroll,
+            showCast = true,
+            showDownload = true,
+            showShare = true,
+            onBack = { triggerAnimatedClose() },
+            onCast = { appState.showCastSheet = true },
+            onDownload = {
+                route.title.episodes.firstOrNull()?.let { appState.addDownload(route.title, it) }
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .graphicsLayer {
+                    alpha = AppleTVMotion.zoomHeaderAlpha(zoomProgress.value, dragProgress.value)
+                }
+        )
+    }
     }
 }
 
@@ -658,13 +707,17 @@ private fun RenderRouteOrTab(
     route: AppRoute?,
     tab: NavTab,
     appState: AppleTVAppState,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    hideDetailInlineTopBar: Boolean = false,
+    onDetailTopBarScroll: (Float) -> Unit = {}
 ) {
     when (route) {
         is AppRoute.ShowDetail -> DetailScreen(
             title = route.title,
             appState = appState,
             onBack = onBack,
+            hideInlineTopBar = hideDetailInlineTopBar,
+            onTopBarScrollFractionChanged = onDetailTopBarScroll,
             onSelectRelated = { appState.pushRoute(AppRoute.ShowDetail(it)) },
             onPlayEpisode = { t, ep ->
                 appState.activeOverlay = AppOverlay.Player(t, ep ?: t.episodes.firstOrNull())

@@ -49,6 +49,10 @@ object AppleTVDimensions {
     val PosterCarouselWidth = 106.dp
     val PosterCarouselHeight = 159.dp
     val BlurRadius = 50.dp
+    val ZoomDragCornerRadius = 28.dp
+    val ZoomDragElevation = 18.dp
+    val ZoomTopSafeInset = 56.dp
+    val ZoomBottomSafeInset = 14.dp
 }
 
 @Immutable
