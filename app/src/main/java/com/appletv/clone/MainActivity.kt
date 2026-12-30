@@ -586,62 +586,53 @@ private fun ZoomRouteOverlay(
                 )
             }
             .graphicsLayer {
-                // Apple TV ZoomBackGesture (Lafb;): DEX EmphasizedDecel drag curve with
-                // scale-compensated 28dp rounded corners, elevation shadow, and bottom-bar safe clamp.
+                // Apple TV ZoomBackGesture (Lafb;): strictly uniform scaleX == scaleY (zero squashing),
+                // 1:1 linear live finger drag, continuous safe aimCy (zero release snap), and 28dp rounded card.
                 val rawP = zoomProgress.value.coerceIn(0f, 1f)
-                val rawD = dragProgress.value.coerceIn(0f, 1f)
-                val d = AppleTVMotion.zoomDragProgress(rawD)
-                val p = (rawP * lerp(1f, 0.62f, d)).coerceIn(0f, 1f)
+                val d = AppleTVMotion.zoomDragProgress(dragProgress.value)
+                val p = (rawP * lerp(1f, 0.58f, d)).coerceIn(0f, 1f)
                 val cw = size.width.coerceAtLeast(1f)
                 val ch = size.height.coerceAtLeast(1f)
 
-                val baseScaleX: Float
-                val baseScaleY: Float
+                val uniformScale: Float
                 val baseTx: Float
                 val baseTy: Float
                 val baseCorner: Float
 
                 if (origin != null && origin.boundsInRoot.width > 10f && origin.boundsInRoot.height > 10f) {
                     val rel = origin.boundsInRoot.translate(-containerRootOffset)
-                    val sx0 = (rel.width / cw).coerceIn(0.22f, 1f)
-                    val sy0 = (rel.height / ch).coerceIn(0.16f, 1f)
-                    baseScaleX = lerp(sx0, 1f, p)
-                    baseScaleY = lerp(sy0, 1f, p)
+                    val s0 = minOf(maxOf(rel.width / cw, rel.height / ch), 0.72f).coerceIn(0.34f, 0.72f)
+                    uniformScale = lerp(s0, 1f, p)
                     val srcCx = rel.left + rel.width * 0.5f
                     val srcCy = rel.top + rel.height * 0.5f
-                    baseTx = lerp(srcCx - cw * 0.5f, 0f, p)
-                    baseTy = lerp(srcCy - ch * 0.5f, 0f, p)
+                    // Smoothly keep drag aim framed inside viewport, blending seamlessly to exact srcCy on close
+                    val safeCy = srcCy.coerceIn(ch * 0.28f, ch * 0.66f)
+                    val aimCy = lerp(srcCy, safeCy, (rawP * 1.35f).coerceIn(0f, 1f))
+                    val safeCx = srcCx.coerceIn(cw * 0.30f, cw * 0.70f)
+                    val aimCx = lerp(srcCx, safeCx, (rawP * 1.35f).coerceIn(0f, 1f))
+                    baseTx = lerp(aimCx - cw * 0.5f, 0f, p)
+                    baseTy = lerp(aimCy - ch * 0.5f, 0f, p)
                     baseCorner = lerp(originCornerPx, 0f, p)
                 } else {
-                    baseScaleX = lerp(0.76f, 1f, p)
-                    baseScaleY = lerp(0.76f, 1f, p)
+                    uniformScale = lerp(0.72f, 1f, p)
                     baseTx = 0f
-                    baseTy = lerp(fallbackShiftYPx * 2.2f, 0f, p)
+                    baseTy = lerp(fallbackShiftYPx * 2.0f, 0f, p)
                     baseCorner = lerp(fallbackCornerPx, 0f, p)
                 }
 
                 val edgeSign = if (dragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                scaleX = baseScaleX
-                scaleY = baseScaleY
+                scaleX = uniformScale
+                scaleY = uniformScale
                 translationX = baseTx + edgeSign * d * dragShiftMaxPx
+                translationY = baseTy + d * dragDropMaxPx
 
-                val rawTy = baseTy + d * dragDropMaxPx
-                val halfScaledH = ch * baseScaleY * 0.5f
-                val minTy = topSafeInsetPx + halfScaledH - ch * 0.5f
-                val maxTy = (ch - bottomSafeInsetPx) - halfScaledH - ch * 0.5f
-                translationY = if (rawD > 0.01f && !isClosing && minTy <= maxTy) {
-                    rawTy.coerceIn(minTy, maxTy)
-                } else {
-                    rawTy
-                }
-
-                val visualScale = minOf(baseScaleX, baseScaleY).coerceAtLeast(0.45f)
-                val targetCornerPx = maxOf(baseCorner, lerp(0f, dragCornerMaxPx, d))
-                val compensatedCornerPx = targetCornerPx / visualScale
+                val visualT = maxOf(d, (1f - rawP).coerceIn(0f, 1f))
+                val targetCornerPx = maxOf(baseCorner, lerp(0f, dragCornerMaxPx, visualT))
+                val compensatedCornerPx = targetCornerPx / uniformScale.coerceAtLeast(0.45f)
                 shape = if (compensatedCornerPx > 0.5f) RoundedCornerShape(compensatedCornerPx) else RectangleShape
                 clip = compensatedCornerPx > 0.5f
                 shadowElevation = if (compensatedCornerPx > 0.5f) {
-                    lerp(0f, dragElevationMaxPx, maxOf(d, (1f - rawP).coerceIn(0f, 1f)))
+                    lerp(0f, dragElevationMaxPx, visualT)
                 } else {
                     0f
                 }
