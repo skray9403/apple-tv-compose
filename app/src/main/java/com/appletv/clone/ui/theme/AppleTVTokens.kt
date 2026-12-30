@@ -14,8 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,22 +111,30 @@ private val DarkAppleColors = AppleTVColors(
 
 val LocalAppleTVColors = staticCompositionLocalOf { DarkAppleColors }
 
-@OptIn(ExperimentalTextApi::class)
-val SFProFamily = FontFamily(
-    Font(R.font.sf_pro_android_ui, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
-    Font(R.font.sf_pro_android_ui, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(510))),
-    Font(R.font.sf_pro_android_ui, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-    Font(R.font.sf_pro_android_ui, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-    Font(R.font.sf_pro_android_ui, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
-    Font(R.font.sf_pro_android_ui, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(860)))
+val SFProDisplayFamily = FontFamily(
+    Font(R.font.sf_pro_display_regular, FontWeight.Normal),
+    Font(R.font.sf_pro_display_medium, FontWeight.Medium),
+    Font(R.font.sf_pro_display_semibold, FontWeight.SemiBold),
+    Font(R.font.sf_pro_display_bold, FontWeight.Bold),
+    Font(R.font.sf_pro_display_heavy, FontWeight.ExtraBold),
+    Font(R.font.sf_pro_display_black, FontWeight.Black)
 )
 
-@OptIn(ExperimentalTextApi::class)
+val SFProTextFamily = FontFamily(
+    Font(R.font.sf_pro_text_regular, FontWeight.Normal),
+    Font(R.font.sf_pro_text_medium, FontWeight.Medium),
+    Font(R.font.sf_pro_text_semibold, FontWeight.SemiBold),
+    Font(R.font.sf_pro_text_bold, FontWeight.Bold)
+)
+
+val SFProFamily = SFProDisplayFamily
+
 val SFProRoundedFamily = FontFamily(
-    Font(R.font.sf_pro_rounded_android_ui, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(510))),
-    Font(R.font.sf_pro_rounded_android_ui, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-    Font(R.font.sf_pro_rounded_android_ui, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-    Font(R.font.sf_pro_rounded_android_ui, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(860)))
+    Font(R.font.sf_pro_rounded_regular, FontWeight.Normal),
+    Font(R.font.sf_pro_rounded_medium, FontWeight.Medium),
+    Font(R.font.sf_pro_rounded_semibold, FontWeight.SemiBold),
+    Font(R.font.sf_pro_rounded_bold, FontWeight.Bold),
+    Font(R.font.sf_pro_rounded_black, FontWeight.Black)
 )
 
 val AppleTVTypography = Typography(
@@ -154,37 +160,37 @@ val AppleTVTypography = Typography(
         letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = SFProFamily,
+        fontFamily = SFProTextFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 20.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = SFProFamily,
+        fontFamily = SFProTextFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 19.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = SFProFamily,
+        fontFamily = SFProTextFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = SFProFamily,
+        fontFamily = SFProTextFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 18.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = SFProFamily,
+        fontFamily = SFProTextFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 15.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = SFProFamily,
+        fontFamily = SFProTextFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 10.sp,
         lineHeight = 13.sp,
