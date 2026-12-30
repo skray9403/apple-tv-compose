@@ -86,7 +86,6 @@ fun Modifier.zoomSourceCard(
     artHighlight: Color = Color(0xFF3A3A3C)
 ): Modifier = composed {
     val registry = LocalZoomBoundsRegistry.current
-    val hidden = registry.isSourceHidden(key)
     this
         .onGloballyPositioned { coords ->
             if (coords.isAttached) {
@@ -106,6 +105,7 @@ fun Modifier.zoomSourceCard(
             }
         }
         .graphicsLayer {
-            alpha = if (hidden) 0f else 1f
+            // Read snapshot state in draw/layer phase only -> zero recomposition across poster shelves
+            alpha = if (registry.isSourceHidden(key)) 0f else 1f
         }
 }
