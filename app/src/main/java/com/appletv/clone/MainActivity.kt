@@ -243,19 +243,8 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
                         }
                     }
             ) {
-                // Base Tab / Non-Zoomable Stack Screen
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            if (isTopZoomable) {
-                                val eff = (activeZoomProgress.value * (1f - activeDragProgress.value * 0.45f)).coerceIn(0f, 1f)
-                                val s = lerp(1f, 0.96f, eff)
-                                scaleX = s
-                                scaleY = s
-                            }
-                        }
-                ) {
+                // Base Tab / Non-Zoomable Stack Screen (stays 100% bright & full-scale behind predictive back)
+                Box(modifier = Modifier.fillMaxSize()) {
                     AnimatedContent(
                         targetState = Triple(baseStackSize, baseRoute, appState.activeTab),
                         transitionSpec = {
@@ -283,18 +272,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
                         )
                     }
 
-                    if (isTopZoomable) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .drawBehind {
-                                    val eff = (activeZoomProgress.value * (1f - activeDragProgress.value * 0.45f)).coerceIn(0f, 1f)
-                                    if (eff > 0.005f) {
-                                        drawRect(Color.Black.copy(alpha = 0.36f * eff))
-                                    }
-                                }
-                        )
-                    }
+
                 }
 
                 // True Source-Card Rect ZoomCard + Fixed Non-Freezing Predictive Back Drag
@@ -453,16 +431,14 @@ private fun ZoomRouteOverlay(
     val origin = remember(routeKey) { zoomRegistry.getOrigin(routeKey) }
     var dragEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
     var isClosing by remember { mutableStateOf(false) }
+    val openAlpha = remember(route) { Animatable(0f) }
 
     fun triggerAnimatedClose() {
         if (isClosing) return
         isClosing = true
         zoomRegistry.transitionState = ZoomTransitionState.Closing
         scope.launch {
-            coroutineScope {
-                launch { dragProgress.animateTo(0f, tween(180)) }
-                launch { zoomProgress.animateTo(0f, AppleTVMotion.zoomExitTween()) }
-            }
+            zoomProgress.animateTo(0f, AppleTVMotion.zoomExitTween())
             zoomRegistry.transitionState = ZoomTransitionState.Closed
             zoomRegistry.activeZoomKey = null
             appState.popRoute()
@@ -471,11 +447,12 @@ private fun ZoomRouteOverlay(
 
     LaunchedEffect(route) {
         isClosing = false
-        zoomRegistry.activeZoomKey = routeKey
+        zoomRegistry.activeZoomKey = null
         zoomRegistry.transitionState = ZoomTransitionState.Opening
         dragProgress.snapTo(0f)
-        zoomProgress.snapTo(0f)
-        zoomProgress.animateTo(1f, AppleTVMotion.zoomSpring())
+        zoomProgress.snapTo(1f)
+        openAlpha.snapTo(0f)
+        openAlpha.animateTo(1f, tween(180, easing = AppleTVMotion.EaseOutCubic))
         if (!isClosing) {
             zoomRegistry.transitionState = ZoomTransitionState.Open
         }
@@ -586,109 +563,63 @@ private fun ZoomRouteOverlay(
                 )
             }
             .graphicsLayer {
-                // Apple TV ZoomBackGesture (Lafb;): strictly uniform scaleX == scaleY (zero squashing),
-                // 1:1 linear live finger drag, continuous safe aimCy (zero release snap), and 28dp rounded card.
-                val rawP = zoomProgress.value.coerceIn(0f, 1f)
+                // Real Apple TV choreography:
+                // 1) Open: clean 180ms full-screen crossfade at scale=1f (ZERO zoom-expand from card)
+                // 2) Predictive-Back Drag: centered uniform 1.0 -> 0.84 rounded card (28dp) over bright Home
+                // 3) Release (Closing): smooth uniform glide + crossfade into the source card Rect
+                val closeT = (1f - zoomProgress.value.coerceIn(0f, 1f))
                 val d = AppleTVMotion.zoomDragProgress(dragProgress.value)
-                val p = (rawP * lerp(1f, 0.58f, d)).coerceIn(0f, 1f)
                 val cw = size.width.coerceAtLeast(1f)
                 val ch = size.height.coerceAtLeast(1f)
+                val edgeSign = if (dragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
 
-                val uniformScale: Float
-                val baseTx: Float
-                val baseTy: Float
-                val baseCorner: Float
+                val dragScale = lerp(1f, 0.84f, d)
+                val dragTx = edgeSign * d * dragShiftMaxPx
+                val dragTy = d * dragDropMaxPx
+
+                val finalScale: Float
+                val finalTx: Float
+                val finalTy: Float
 
                 if (origin != null && origin.boundsInRoot.width > 10f && origin.boundsInRoot.height > 10f) {
                     val rel = origin.boundsInRoot.translate(-containerRootOffset)
-                    val s0 = minOf(maxOf(rel.width / cw, rel.height / ch), 0.72f).coerceIn(0.34f, 0.72f)
-                    uniformScale = lerp(s0, 1f, p)
+                    val s0 = minOf(maxOf(rel.width / cw, rel.height / ch), 0.72f).coerceIn(0.32f, 0.72f)
                     val srcCx = rel.left + rel.width * 0.5f
                     val srcCy = rel.top + rel.height * 0.5f
-                    // Smoothly keep drag aim framed inside viewport, blending seamlessly to exact srcCy on close
-                    val safeCy = srcCy.coerceIn(ch * 0.28f, ch * 0.66f)
-                    val aimCy = lerp(srcCy, safeCy, (rawP * 1.35f).coerceIn(0f, 1f))
-                    val safeCx = srcCx.coerceIn(cw * 0.30f, cw * 0.70f)
-                    val aimCx = lerp(srcCx, safeCx, (rawP * 1.35f).coerceIn(0f, 1f))
-                    baseTx = lerp(aimCx - cw * 0.5f, 0f, p)
-                    baseTy = lerp(aimCy - ch * 0.5f, 0f, p)
-                    baseCorner = lerp(originCornerPx, 0f, p)
+                    finalScale = lerp(dragScale, s0, closeT)
+                    finalTx = lerp(dragTx, srcCx - cw * 0.5f, closeT)
+                    finalTy = lerp(dragTy, srcCy - ch * 0.5f, closeT)
                 } else {
-                    uniformScale = lerp(0.72f, 1f, p)
-                    baseTx = 0f
-                    baseTy = lerp(fallbackShiftYPx * 2.0f, 0f, p)
-                    baseCorner = lerp(fallbackCornerPx, 0f, p)
+                    finalScale = lerp(dragScale, 0.72f, closeT)
+                    finalTx = lerp(dragTx, 0f, closeT)
+                    finalTy = lerp(dragTy, fallbackShiftYPx * 2.0f, closeT)
                 }
 
-                val edgeSign = if (dragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                scaleX = uniformScale
-                scaleY = uniformScale
-                translationX = baseTx + edgeSign * d * dragShiftMaxPx
-                translationY = baseTy + d * dragDropMaxPx
+                scaleX = finalScale
+                scaleY = finalScale
+                translationX = finalTx
+                translationY = finalTy
 
-                val visualT = maxOf(d, (1f - rawP).coerceIn(0f, 1f))
-                val targetCornerPx = maxOf(baseCorner, lerp(0f, dragCornerMaxPx, visualT))
-                val compensatedCornerPx = targetCornerPx / uniformScale.coerceAtLeast(0.45f)
+                val closeAlpha = (1f - ((closeT - 0.30f) / 0.70f)).coerceIn(0f, 1f)
+                alpha = openAlpha.value.coerceIn(0f, 1f) * closeAlpha
+
+                val visualT = maxOf(d, closeT)
+                val targetCornerPx = lerp(0f, dragCornerMaxPx, visualT)
+                val compensatedCornerPx = targetCornerPx / finalScale.coerceAtLeast(0.45f)
                 shape = if (compensatedCornerPx > 0.5f) RoundedCornerShape(compensatedCornerPx) else RectangleShape
                 clip = compensatedCornerPx > 0.5f
                 shadowElevation = if (compensatedCornerPx > 0.5f) {
-                    lerp(0f, dragElevationMaxPx, visualT)
+                    lerp(0f, dragElevationMaxPx, visualT) * closeAlpha
                 } else {
                     0f
                 }
             }
     ) {
-        if (origin != null) {
-            CinematicArtworkCanvas(
-                primary = origin.artPrimary,
-                secondary = origin.artSecondary,
-                highlight = origin.artHighlight,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val effP = (zoomProgress.value.coerceIn(0f, 1f) * lerp(1f, 0.62f, dragProgress.value.coerceIn(0f, 1f))).coerceIn(0f, 1f)
-                        alpha = (1f - ((effP - 0.08f) / 0.30f)).coerceIn(0f, 1f)
-                    }
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val effP = (zoomProgress.value.coerceIn(0f, 1f) * lerp(1f, 0.62f, dragProgress.value.coerceIn(0f, 1f))).coerceIn(0f, 1f)
-                    alpha = ((effP - 0.14f) / 0.28f).coerceIn(0f, 1f)
-                }
-        ) {
-            RenderRouteOrTab(
-                route = route,
-                tab = appState.activeTab,
-                appState = appState,
-                onBack = { triggerAnimatedClose() },
-                hideDetailInlineTopBar = route is AppRoute.ShowDetail,
-                onDetailTopBarScroll = { detailTopBarScroll = it }
-            )
-        }
-    }
-
-    // Pinned Detail Top Bar outside scaling card (matches real Apple TV header crossfade)
-    if (route is AppRoute.ShowDetail) {
-        SubPageTopBar(
-            title = route.title.title,
-            scrollFraction = detailTopBarScroll,
-            showCast = true,
-            showDownload = true,
-            showShare = true,
-            onBack = { triggerAnimatedClose() },
-            onCast = { appState.showCastSheet = true },
-            onDownload = {
-                route.title.episodes.firstOrNull()?.let { appState.addDownload(route.title, it) }
-            },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .graphicsLayer {
-                    alpha = AppleTVMotion.zoomHeaderAlpha(zoomProgress.value, dragProgress.value)
-                }
+        RenderRouteOrTab(
+            route = route,
+            tab = appState.activeTab,
+            appState = appState,
+            onBack = { triggerAnimatedClose() }
         )
     }
     }
