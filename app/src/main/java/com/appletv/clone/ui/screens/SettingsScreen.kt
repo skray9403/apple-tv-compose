@@ -1,7 +1,11 @@
 package com.appletv.clone.ui.screens
 
-import com.appletv.clone.R
-import androidx.compose.ui.res.painterResource
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,45 +22,147 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVAppState
+import com.appletv.clone.data.SettingsRoute
 import com.appletv.clone.ui.components.SubPageTopBar
-import com.appletv.clone.ui.theme.AppearanceMode
+import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.theme.AppleTVDimensions
 import com.appletv.clone.ui.theme.AppleTVRadii
 import com.appletv.clone.ui.theme.LocalAppleTVColors
 import com.appletv.clone.ui.theme.SFProRoundedFamily
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     appState: AppleTVAppState,
     onBack: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
-    var showAppearanceSheet by remember { mutableStateOf(false) }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        AnimatedContent(
+            targetState = appState.settingsRoute,
+            transitionSpec = {
+                if (targetState != SettingsRoute.ROOT && initialState == SettingsRoute.ROOT) {
+                    (slideInHorizontally(AppleTVMotion.mediumLowSpring()) { it / 4 } + fadeIn(AppleTVMotion.standardTween()))
+                        .togetherWith(fadeOut(AppleTVMotion.quickTween()))
+                } else if (targetState == SettingsRoute.ROOT && initialState != SettingsRoute.ROOT) {
+                    fadeIn(AppleTVMotion.quickTween())
+                        .togetherWith(slideOutHorizontally(AppleTVMotion.mediumLowSpring()) { it / 4 } + fadeOut(AppleTVMotion.quickTween()))
+                } else {
+                    fadeIn(AppleTVMotion.quickTween()).togetherWith(fadeOut(AppleTVMotion.quickTween()))
+                }
+            },
+            label = "settings_sub_route"
+        ) { route ->
+            when (route) {
+                SettingsRoute.ROOT -> SettingsRootList(
+                    appState = appState,
+                    onBack = onBack,
+                    onNavigate = { appState.settingsRoute = it }
+                )
+                SettingsRoute.ACCOUNT -> AccountSettingsSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
+                SettingsRoute.APPEARANCE -> AppearanceSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
+                SettingsRoute.AUDIO_LANGUAGE -> AudioLanguageSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
+                SettingsRoute.SIGN_LANGUAGE -> SignLanguageSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
+                SettingsRoute.STREAM_MOBILE -> QualityPickerSubPage(
+                    title = "Mobile Data Streaming",
+                    selected = appState.streamMobileQuality,
+                    options = listOf(
+                        "High Quality" to "Stream uses more data",
+                        "Automatic" to "Optimised based on your data plan"
+                    ),
+                    footer = "Automatic gives you the highest quality stream for your network connection while helping conserve your mobile data plan.",
+                    onSelect = { appState.streamMobileQuality = it },
+                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
+                )
+                SettingsRoute.STREAM_WIFI -> QualityPickerSubPage(
+                    title = "Wi-Fi Streaming",
+                    selected = appState.streamWifiQuality,
+                    options = listOf(
+                        "High Quality" to "Stream uses more data",
+                        "Data Saver" to "Stream up to 1GB/hour"
+                    ),
+                    footer = "High Dynamic Range (HDR) videos and Dolby Atmos audio are available only with High Quality.",
+                    onSelect = { appState.streamWifiQuality = it },
+                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
+                )
+                SettingsRoute.DL_MOBILE -> QualityPickerSubPage(
+                    title = "Mobile Data Downloads",
+                    selected = appState.downloadMobileQuality,
+                    options = listOf(
+                        "High Quality" to "Slower download, uses more storage",
+                        "Fast Downloads" to "Faster download, uses less storage"
+                    ),
+                    footer = "High Dynamic Range (HDR) videos and Dolby Atmos audio are available only with High Quality.",
+                    onSelect = { appState.downloadMobileQuality = it },
+                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
+                )
+                SettingsRoute.DL_WIFI -> QualityPickerSubPage(
+                    title = "Wi-Fi Downloads",
+                    selected = appState.downloadWifiQuality,
+                    options = listOf(
+                        "High Quality" to "Slower download, uses more storage",
+                        "Fast Downloads" to "Faster download, uses less storage"
+                    ),
+                    footer = "High Dynamic Range (HDR) videos and Dolby Atmos audio are available only with High Quality.",
+                    onSelect = { appState.downloadWifiQuality = it },
+                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
+                )
+                SettingsRoute.DL_LANGUAGES -> DownloadLanguagesSubPage(appState) { appState.settingsRoute = SettingsRoute.ROOT }
+                SettingsRoute.PRIVACY -> InfoTextSubPage(
+                    title = "Apple TV App & Privacy",
+                    body = "The Apple TV app is designed to protect your information and enable you to choose what you share. Play history, watchlist items, and preferences are synced across your devices using your Apple Account when enabled in Device Preferences.",
+                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
+                )
+                SettingsRoute.DIAGNOSTICS -> InfoTextSubPage(
+                    title = "About Diagnostics & Privacy",
+                    body = "Apple would like your help to improve the quality and performance of the Apple TV app. Analytics data may include hardware specifications, performance telemetry, and app usage statistics, none of which identifies you personally.",
+                    onBack = { appState.settingsRoute = SettingsRoute.ROOT }
+                )
+            }
+        }
+
+        if (appState.showPasscodeDialog) {
+            ContentRestrictionsPasscodeDialog(
+                onDismiss = { appState.showPasscodeDialog = false },
+                onConfirm = {
+                    appState.contentRestrictionsEnabled = !appState.contentRestrictionsEnabled
+                    appState.showPasscodeDialog = false
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsRootList(
+    appState: AppleTVAppState,
+    onBack: () -> Unit,
+    onNavigate: (SettingsRoute) -> Unit
+) {
+    val colors = LocalAppleTVColors.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -72,9 +178,15 @@ fun SettingsScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 14.dp),
+            contentPadding = PaddingValues(
+                start = AppleTVDimensions.ScreenHorizontalPadding,
+                end = AppleTVDimensions.ScreenHorizontalPadding,
+                top = 14.dp,
+                bottom = 36.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // 1. Account Header Card
             item(key = "profile_card") {
                 Column(
                     modifier = Modifier
@@ -100,19 +212,25 @@ fun SettingsScreen(
                             Text("Apple TV+ Member", color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(colors.divider))
-                    Text("Account Settings", color = colors.accentBlue, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                    SettingsDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onNavigate(SettingsRoute.ACCOUNT) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Account Settings", color = colors.accentBlue, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                        Icon(painterResource(R.drawable.ic_sf_chevron_forward), contentDescription = null, tint = colors.tertiaryText, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
 
+            // 2. DEVICE PREFERENCES
             item(key = "device_prefs") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "DEVICE PREFERENCES",
-                        color = colors.secondaryText,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(start = 12.dp)
-                    )
+                    SettingsSectionHeader("DEVICE PREFERENCES")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -124,7 +242,7 @@ fun SettingsScreen(
                             checked = appState.showSportScores,
                             onCheckedChange = { appState.showSportScores = it }
                         )
-                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(0.5.dp).background(colors.divider))
+                        SettingsInsetDivider()
                         SettingsSwitchRow(
                             title = "Use Play History",
                             checked = appState.usePlayHistory,
@@ -140,34 +258,33 @@ fun SettingsScreen(
                         },
                         color = colors.secondaryText,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 12.dp)
+                        modifier = Modifier
+                            .clickable { onNavigate(SettingsRoute.PRIVACY) }
+                            .padding(horizontal = 12.dp)
                     )
                 }
             }
 
+            // Appearance standalone card
             item(key = "appearance_card") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(AppleTVRadii.GroupedCard)
                         .background(colors.groupedCardBg)
-                        .clickable { showAppearanceSheet = true }
-                        .padding(16.dp)
                 ) {
-                    Text("Appearance", color = colors.accentBlue, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(2.dp))
-                    Text(appState.appearanceMode.label, color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
+                    SettingsNavRow(
+                        title = "Appearance",
+                        subtitle = appState.appearanceMode.label,
+                        onClick = { onNavigate(SettingsRoute.APPEARANCE) }
+                    )
                 }
             }
 
+            // 3. AUTO-PLAY
             item(key = "auto_play") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "AUTO-PLAY",
-                        color = colors.secondaryText,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(start = 12.dp)
-                    )
+                    SettingsSectionHeader("AUTO-PLAY")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -180,7 +297,7 @@ fun SettingsScreen(
                             checked = appState.playNextEpisode,
                             onCheckedChange = { appState.playNextEpisode = it }
                         )
-                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(0.5.dp).background(colors.divider))
+                        SettingsInsetDivider()
                         SettingsSwitchRow(
                             title = "Play a Recommendation",
                             subtitle = "After a series, movie or sporting event, automatically play content recommended for you.",
@@ -190,40 +307,209 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
-    }
 
-    if (showAppearanceSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showAppearanceSheet = false },
-            containerColor = colors.surfaceElevated,
-            shape = AppleTVRadii.SheetTop
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 32.dp)
-            ) {
-                Text("Appearance", color = colors.primaryText, style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(12.dp))
-                AppearanceMode.entries.forEach { mode ->
-                    Row(
+            // 4. AUDIO
+            item(key = "audio_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("AUDIO")
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(AppleTVRadii.Small)
-                            .clickable {
-                                appState.appearanceMode = mode
-                                showAppearanceSheet = false
-                            }
-                            .padding(vertical = 14.dp, horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
                     ) {
-                        Text(mode.label, color = colors.primaryText, style = MaterialTheme.typography.bodyMedium)
-                        if (appState.appearanceMode == mode) {
-                            Icon(painterResource(R.drawable.ic_sf_checkmark), contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(18.dp))
-                        }
+                        SettingsNavRow(
+                            title = "Audio Language",
+                            subtitle = appState.audioLanguage,
+                            onClick = { onNavigate(SettingsRoute.AUDIO_LANGUAGE) }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            title = "Sign Language",
+                            subtitle = appState.signLanguage,
+                            onClick = { onNavigate(SettingsRoute.SIGN_LANGUAGE) }
+                        )
+                    }
+                    Text(
+                        text = "Allows access to sign language options in player controls when available.",
+                        color = colors.secondaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
+            }
+
+            // 5. AUTOMATIC SUBTITLES
+            item(key = "auto_subtitles") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("AUTOMATIC SUBTITLES")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                    ) {
+                        SettingsSwitchRow(
+                            title = "Show on Language Mismatch",
+                            subtitle = "Automatically turn on subtitles when the audio language doesn't match your device language.",
+                            checked = appState.subtitleOnLanguageMismatch,
+                            onCheckedChange = { appState.subtitleOnLanguageMismatch = it }
+                        )
+                        SettingsInsetDivider()
+                        SettingsSwitchRow(
+                            title = "Show when Muted",
+                            subtitle = "Automatically turn on subtitles when the volume is muted or turned all the way down.",
+                            checked = appState.subtitleWhenMuted,
+                            onCheckedChange = { appState.subtitleWhenMuted = it }
+                        )
+                        SettingsInsetDivider()
+                        SettingsSwitchRow(
+                            title = "Show on Skip Back",
+                            subtitle = "Temporarily turn on subtitles when you skip back up to 30 seconds.",
+                            checked = appState.subtitleOnSkipBack,
+                            onCheckedChange = { appState.subtitleOnSkipBack = it }
+                        )
+                    }
+                }
+            }
+
+            // 6. RESTRICTIONS
+            item(key = "restrictions") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("RESTRICTIONS")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                    ) {
+                        SettingsNavRow(
+                            title = "Content Restrictions",
+                            subtitle = if (appState.contentRestrictionsEnabled) "On" else "Off",
+                            onClick = { appState.showPasscodeDialog = true }
+                        )
+                    }
+                }
+            }
+
+            // 7. STREAMING OPTIONS
+            item(key = "streaming_options") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("STREAMING OPTIONS")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                    ) {
+                        SettingsSwitchRow(
+                            title = "Use Mobile Data",
+                            checked = appState.streamUseMobileData,
+                            onCheckedChange = { appState.streamUseMobileData = it }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            title = "Mobile Data",
+                            subtitle = appState.streamMobileQuality,
+                            onClick = { onNavigate(SettingsRoute.STREAM_MOBILE) }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            title = "Wi-Fi",
+                            subtitle = appState.streamWifiQuality,
+                            onClick = { onNavigate(SettingsRoute.STREAM_WIFI) }
+                        )
+                    }
+                }
+            }
+
+            // 8. DOWNLOAD OPTIONS
+            item(key = "download_options") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("DOWNLOAD OPTIONS")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                    ) {
+                        SettingsSwitchRow(
+                            title = "Use Mobile Data",
+                            checked = appState.downloadUseMobileData,
+                            onCheckedChange = { appState.downloadUseMobileData = it }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            title = "Mobile Data",
+                            subtitle = appState.downloadMobileQuality,
+                            onClick = { onNavigate(SettingsRoute.DL_MOBILE) }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            title = "Wi-Fi",
+                            subtitle = appState.downloadWifiQuality,
+                            onClick = { onNavigate(SettingsRoute.DL_WIFI) }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            title = "Languages",
+                            onClick = { onNavigate(SettingsRoute.DL_LANGUAGES) }
+                        )
+                    }
+                }
+            }
+
+            // 9. ABOUT
+            item(key = "about_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("ABOUT")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                    ) {
+                        SettingsNavRow("Apple TV App & Privacy") { onNavigate(SettingsRoute.PRIVACY) }
+                        SettingsInsetDivider()
+                        SettingsNavRow("Terms & Conditions") { onNavigate(SettingsRoute.PRIVACY) }
+                        SettingsInsetDivider()
+                        SettingsNavRow("Acknowledgements") { onNavigate(SettingsRoute.PRIVACY) }
+                        SettingsInsetDivider()
+                        SettingsNavRow("Provide Feedback") {}
+                        SettingsInsetDivider()
+                        SettingsNavRow("Apple TV App User Guide") {}
+                        SettingsInsetDivider()
+                        SettingsNavRow("Get Support") {}
+                    }
+                }
+            }
+
+            // 10. PRIVACY + Version Footer
+            item(key = "privacy_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("PRIVACY")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                    ) {
+                        SettingsSwitchRow(
+                            title = "Share Apple TV App Analytics",
+                            checked = appState.shareAnalytics,
+                            onCheckedChange = { appState.shareAnalytics = it }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            title = "About Diagnostics & Privacy",
+                            titleColor = colors.accentBlue,
+                            onClick = { onNavigate(SettingsRoute.DIAGNOSTICS) }
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Column(modifier = Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Version 3.2.0 (3020050) (22C50)", color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
+                        Text("Copyright © 2026 Apple Inc. All rights reserved.", color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -232,7 +518,61 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSwitchRow(
+internal fun SettingsSectionHeader(text: String) {
+    val colors = LocalAppleTVColors.current
+    Text(
+        text = text,
+        color = colors.secondaryText,
+        style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier.padding(start = 12.dp)
+    )
+}
+
+@Composable
+internal fun SettingsDivider() {
+    val colors = LocalAppleTVColors.current
+    Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(colors.divider))
+}
+
+@Composable
+internal fun SettingsInsetDivider() {
+    val colors = LocalAppleTVColors.current
+    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(0.5.dp).background(colors.divider))
+}
+
+@Composable
+internal fun SettingsNavRow(
+    title: String,
+    subtitle: String? = null,
+    titleColor: Color? = null,
+    onClick: () -> Unit
+) {
+    val colors = LocalAppleTVColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = titleColor ?: colors.primaryText, style = MaterialTheme.typography.titleMedium)
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_sf_chevron_forward),
+            contentDescription = null,
+            tint = colors.tertiaryText,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+internal fun SettingsSwitchRow(
     title: String,
     subtitle: String? = null,
     checked: Boolean,

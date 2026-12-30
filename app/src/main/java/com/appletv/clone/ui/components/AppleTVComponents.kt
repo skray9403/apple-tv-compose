@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -234,6 +236,7 @@ fun AppleTVHomeTopBar(
     showMute: Boolean = false,
     isMuted: Boolean = true,
     onToggleMute: () -> Unit = {},
+    onCast: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -288,12 +291,21 @@ fun AppleTVHomeTopBar(
                         .padding(6.dp)
                 )
             }
-            Icon(
-                painter = painterResource(R.drawable.ic_sf_cast),
-                contentDescription = "Start Casting",
-                tint = fgColor,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .applePressScale(0.92f)
+                    .clip(CircleShape)
+                    .clickable { onCast() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_sf_cast),
+                    contentDescription = "Start Casting",
+                    tint = fgColor,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(32.dp)
@@ -320,9 +332,14 @@ fun SubPageTopBar(
     title: String,
     scrollFraction: Float,
     showCast: Boolean = false,
+    showDownload: Boolean = false,
     showShare: Boolean = true,
+    trailingActionLabel: String? = null,
     onBack: () -> Unit,
+    onCast: () -> Unit = {},
+    onDownload: () -> Unit = {},
     onShare: () -> Unit = {},
+    onTrailingAction: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppleTVColors.current
@@ -381,16 +398,46 @@ fun SubPageTopBar(
                         .size(38.dp)
                         .applePressScale(0.92f)
                         .clip(CircleShape)
-                        .background(discColor),
+                        .background(discColor)
+                        .clickable { onCast() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_sf_cast),
-                        contentDescription = "Cast",
+                        contentDescription = "Start Casting",
                         tint = fgColor,
                         modifier = Modifier.size(19.dp)
                     )
                 }
+            }
+            if (showDownload) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .applePressScale(0.92f)
+                        .clip(CircleShape)
+                        .background(discColor)
+                        .clickable { onDownload() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sf_downloads),
+                        contentDescription = "Download",
+                        tint = fgColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+            if (!trailingActionLabel.isNullOrBlank()) {
+                Text(
+                    text = trailingActionLabel,
+                    color = colors.accentBlue,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier
+                        .clip(AppleTVRadii.Small)
+                        .clickable { onTrailingAction() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
             }
             if (showShare) {
                 Box(
@@ -419,13 +466,16 @@ fun ShelfHeader(
     title: String,
     subtitle: String? = null,
     showChevron: Boolean = true,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAppleTVColors.current
+    val clickableMod = if (onClick != null) Modifier.clickable { onClick() } else Modifier
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)
+            .then(clickableMod)
+            .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 2.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -753,6 +803,39 @@ fun TechBadgeRow(
                     modifier = Modifier.size(width = 21.dp, height = 12.dp)
                 )
             }
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CastToBottomSheet(
+    onDismiss: () -> Unit
+) {
+    val colors = LocalAppleTVColors.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceElevated,
+        shape = AppleTVRadii.SheetTop
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(top = 4.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Text(
+                text = "Cast To",
+                color = colors.primaryText,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+            Text(
+                text = "No devices found.",
+                color = colors.secondaryText,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
     }
 }

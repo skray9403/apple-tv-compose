@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
+import com.appletv.clone.data.CastMember
 import com.appletv.clone.data.EpisodeItem
 import com.appletv.clone.data.ExtraClip
 import com.appletv.clone.data.MediaTitle
@@ -63,6 +64,7 @@ import com.appletv.clone.ui.motion.applePressScale
 import com.appletv.clone.ui.theme.AppleTVDimensions
 import com.appletv.clone.ui.theme.AppleTVRadii
 import com.appletv.clone.ui.theme.LocalAppleTVColors
+import com.appletv.clone.ui.theme.SFProRoundedFamily
 import com.appletv.clone.ui.theme.SFProFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,7 +74,12 @@ fun DetailScreen(
     appState: AppleTVAppState,
     onBack: () -> Unit,
     onSelectRelated: (MediaTitle) -> Unit,
-    onPlayEpisode: (MediaTitle, EpisodeItem?) -> Unit
+    onPlayEpisode: (MediaTitle, EpisodeItem?) -> Unit,
+    onOpenEpisodeDetail: (MediaTitle, EpisodeItem) -> Unit = { _, _ -> },
+    onOpenTrailers: (String, MediaTitle, List<ExtraClip>) -> Unit = { _, _, _ -> },
+    onOpenCastCrew: (MediaTitle) -> Unit = {},
+    onOpenPerson: (CastMember) -> Unit = {},
+    onOpenRelatedAll: (List<MediaTitle>) -> Unit = {}
 ) {
     val colors = LocalAppleTVColors.current
     val listState = rememberLazyListState()
@@ -350,7 +357,7 @@ fun DetailScreen(
             if (title.trailers.isNotEmpty()) {
                 item(key = "trailers_shelf") {
                     Spacer(Modifier.height(26.dp))
-                    ShelfHeader(title = "Trailers")
+                    ShelfHeader(title = "Trailers", onClick = { onOpenTrailers("Trailers", title, title.trailers) })
                     Spacer(Modifier.height(12.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
@@ -366,7 +373,7 @@ fun DetailScreen(
             if (title.bonusContent.isNotEmpty()) {
                 item(key = "bonus_shelf") {
                     Spacer(Modifier.height(26.dp))
-                    ShelfHeader(title = "Bonus Content")
+                    ShelfHeader(title = "Bonus Content", onClick = { onOpenTrailers("Bonus Content", title, title.bonusContent) })
                     Spacer(Modifier.height(12.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
@@ -380,18 +387,69 @@ fun DetailScreen(
             }
 
             item(key = "related_shelf") {
-                Spacer(Modifier.height(26.dp))
-                ShelfHeader(title = "Related")
-                Spacer(Modifier.height(12.dp))
                 val related = remember(title.id) {
                     AppleTVCatalog.allTitles.filter { it.id != title.id }.take(6)
                 }
+                Spacer(Modifier.height(26.dp))
+                ShelfHeader(title = "Related", onClick = { onOpenRelatedAll(related) })
+                Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
                 ) {
                     items(related, key = { "rel_${it.id}" }) { item ->
                         PosterCarouselCard(item = item, onClick = { onSelectRelated(item) })
+                    }
+                }
+            }
+
+            item(key = "cast_crew_shelf") {
+                Spacer(Modifier.height(26.dp))
+                ShelfHeader(title = "Cast & Crew", onClick = { onOpenCastCrew(title) })
+                Spacer(Modifier.height(12.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(title.castAndCrew.take(8), key = { "cast_${it.id}" }) { member ->
+                        Column(
+                            modifier = Modifier
+                                .width(106.dp)
+                                .applePressScale()
+                                .clickable { onOpenPerson(member) },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .clip(CircleShape)
+                                    .background(member.accentColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = member.name.split(" ").take(2).mapNotNull { it.firstOrNull() }.joinToString(""),
+                                    color = Color.White,
+                                    fontFamily = SFProRoundedFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = member.name,
+                                color = colors.primaryText,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = member.role,
+                                color = colors.secondaryText,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -435,6 +493,7 @@ fun DetailScreen(
             showCast = true,
             showShare = true,
             onBack = onBack,
+            onCast = { appState.showCastSheet = true },
             modifier = Modifier.align(Alignment.TopCenter)
         )
     }
@@ -470,6 +529,7 @@ fun DetailScreen(
     }
 
     activeEpisodeForSheet?.let { ep ->
+        val isWatched = appState.isEpisodeWatched(ep.id)
         ModalBottomSheet(
             onDismissRequest = { activeEpisodeForSheet = null },
             containerColor = colors.surfaceElevated,
@@ -479,46 +539,62 @@ fun DetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 32.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "S${ep.seasonNumber}, E${ep.episodeNumber} · ${ep.title}",
+                    text = "EPISODE ${ep.episodeNumber}",
+                    color = colors.secondaryText,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Text(
+                    text = ep.title,
                     color = colors.primaryText,
                     style = MaterialTheme.typography.titleMedium
                 )
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(AppleTVRadii.Small)
-                        .clickable {
-                            appState.addDownload(title, ep)
-                            activeEpisodeForSheet = null
-                        }
-                        .padding(vertical = 14.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(painterResource(R.drawable.ic_sf_downloads), contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(20.dp))
-                    Text("Download Episode", color = colors.primaryText, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                EpisodeActionSheetRow(R.drawable.ic_sf_downloads, "Download", colors.accentBlue) {
+                    appState.addDownload(title, ep)
+                    activeEpisodeForSheet = null
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(AppleTVRadii.Small)
-                        .clickable {
-                            onPlayEpisode(title, ep)
-                            activeEpisodeForSheet = null
-                        }
-                        .padding(vertical = 14.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(painterResource(R.drawable.ic_sf_play_fill), contentDescription = null, tint = colors.primaryText, modifier = Modifier.size(18.dp))
-                    Text("Play Episode", color = colors.primaryText, style = MaterialTheme.typography.bodyMedium)
+                EpisodeActionSheetRow(R.drawable.ic_sf_info_circle, "Go to Episode", colors.primaryText) {
+                    activeEpisodeForSheet = null
+                    onOpenEpisodeDetail(title, ep)
+                }
+                EpisodeActionSheetRow(R.drawable.ic_sf_checkmark, if (isWatched) "Mark as Unwatched" else "Mark as Watched", colors.primaryText) {
+                    appState.toggleEpisodeWatched(ep.id)
+                    activeEpisodeForSheet = null
+                }
+                EpisodeActionSheetRow(R.drawable.ic_sf_share, "Share Episode", colors.primaryText) {
+                    activeEpisodeForSheet = null
+                }
+                EpisodeActionSheetRow(R.drawable.ic_sf_share, "Share Show", colors.primaryText) {
+                    activeEpisodeForSheet = null
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EpisodeActionSheetRow(
+    iconRes: Int,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    val colors = LocalAppleTVColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AppleTVRadii.Small)
+            .clickable { onClick() }
+            .padding(vertical = 13.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(painterResource(iconRes), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(label, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
     }
 }
 

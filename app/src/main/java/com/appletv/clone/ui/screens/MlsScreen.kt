@@ -59,6 +59,8 @@ import com.appletv.clone.ui.theme.SFProRoundedFamily
 fun MlsScreen(
     appState: AppleTVAppState,
     onWatchMatch: (MediaTitle) -> Unit,
+    onOpenSchedule: () -> Unit = {},
+    onOpenMatchDetail: (MlsMatch) -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
@@ -188,7 +190,8 @@ fun MlsScreen(
                                     .size(48.dp)
                                     .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                                     .clip(CircleShape)
-                                    .background(colors.scrimControlBg),
+                                    .background(colors.scrimControlBg)
+                                    .clickable { onOpenMatchDetail(heroMatch) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(painterResource(R.drawable.ic_sf_info_circle), contentDescription = "Match Info", tint = Color.White, modifier = Modifier.size(22.dp))
@@ -202,7 +205,8 @@ fun MlsScreen(
                 Spacer(Modifier.height(22.dp))
                 ShelfHeader(
                     title = "Sprint Season Schedule",
-                    subtitle = "Shifting to the global calendar begins with a fast and furious run for the 2027 MLS Cup."
+                    subtitle = "Shifting to the global calendar begins with a fast and furious run for the 2027 MLS Cup.",
+                    onClick = onOpenSchedule
                 )
                 Spacer(Modifier.height(14.dp))
                 LazyRow(
@@ -213,7 +217,7 @@ fun MlsScreen(
                         MlsScheduleCard(
                             match = match,
                             showScore = appState.showSportScores,
-                            onClick = { onWatchMatch(AppleTVCatalog.allTitles[1]) }
+                            onClick = { onOpenMatchDetail(match) }
                         )
                     }
                 }
@@ -223,6 +227,7 @@ fun MlsScreen(
         AppleTVHomeTopBar(
             title = "MLS",
             isCollapsed = isTopBarCollapsed,
+            onCast = { appState.showCastSheet = true },
             onOpenSettings = onOpenSettings,
             modifier = Modifier.align(Alignment.TopCenter)
         )

@@ -1,7 +1,5 @@
 package com.appletv.clone.ui.screens
 
-import com.appletv.clone.R
-import androidx.compose.ui.res.painterResource
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -28,8 +26,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -44,9 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.appletv.clone.R
+import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.data.EpisodeItem
 import com.appletv.clone.data.MediaTitle
@@ -56,17 +59,22 @@ import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
 import com.appletv.clone.ui.theme.AppleTVDimensions
 import com.appletv.clone.ui.theme.AppleTVRadii
+import com.appletv.clone.ui.theme.LocalAppleTVColors
 import kotlinx.coroutines.delay
 
 private enum class PlayerDrawerTab { NONE, INFO, CONTINUE_WATCHING }
+private enum class PlayerSheetType { NONE, AUDIO, SUBTITLES }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerHudScreen(
     title: MediaTitle,
     episode: EpisodeItem?,
+    appState: AppleTVAppState,
     onExit: () -> Unit,
     onSwitchTitle: (MediaTitle) -> Unit
 ) {
+    val colors = LocalAppleTVColors.current
     val totalSeconds = remember(episode) { (episode?.durationMin ?: 52) * 60 }
     var positionSeconds by remember(title.id, episode?.id) {
         mutableIntStateOf((totalSeconds * (episode?.progress ?: 0f)).toInt())
@@ -75,6 +83,7 @@ fun PlayerHudScreen(
     var isMuted by remember { mutableStateOf(false) }
     var hudVisible by remember { mutableStateOf(true) }
     var activeDrawer by remember { mutableStateOf(PlayerDrawerTab.NONE) }
+    var activeSheet by remember { mutableStateOf(PlayerSheetType.NONE) }
 
     LaunchedEffect(isPlaying, totalSeconds) {
         while (isPlaying && positionSeconds < totalSeconds) {
@@ -98,7 +107,6 @@ fun PlayerHudScreen(
                 }
             }
     ) {
-        // Simulated ambient playback canvas
         CinematicArtworkCanvas(
             primary = title.artPrimary.copy(alpha = 0.45f),
             secondary = Color.Black,
@@ -119,7 +127,7 @@ fun PlayerHudScreen(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                // Top Circular Controls Row
+                // Top Circular Controls Row (Exit, PiP | Cast, Share, Mute)
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -129,16 +137,16 @@ fun PlayerHudScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PlayerCircleButton(R.drawable.ic_player_exit, "Exit", 44.dp, 20.dp, onClick = onExit)
-                        PlayerCircleButton(R.drawable.ic_sf_pip_enter, "Picture-in-picture", 44.dp, 20.dp, onClick = {})
+                        PlayerCircleButton(R.drawable.ic_player_exit, "Exit", 48.dp, 20.dp, onClick = onExit)
+                        PlayerCircleButton(R.drawable.ic_sf_pip_enter, "Picture-in-picture", 48.dp, 20.dp, onClick = {})
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PlayerCircleButton(R.drawable.ic_sf_cast, "Cast", 44.dp, 20.dp, onClick = {})
-                        PlayerCircleButton(R.drawable.ic_sf_share, "Share", 44.dp, 20.dp, onClick = {})
+                        PlayerCircleButton(R.drawable.ic_sf_cast, "Cast", 48.dp, 20.dp, onClick = { appState.showCastSheet = true })
+                        PlayerCircleButton(R.drawable.ic_sf_share, "Share", 48.dp, 20.dp, onClick = {})
                         PlayerCircleButton(
                             iconRes = if (isMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high,
-                            desc = "Mute",
-                            size = 44.dp,
+                            desc = if (isMuted) "Muted" else "Audio",
+                            size = 48.dp,
                             iconSize = 20.dp,
                             onClick = { isMuted = !isMuted }
                         )
@@ -154,7 +162,7 @@ fun PlayerHudScreen(
                     PlayerCircleButton(
                         iconRes = R.drawable.ic_player_rewind,
                         desc = "Go back 10 seconds",
-                        size = 56.dp,
+                        size = 58.dp,
                         iconSize = 30.dp,
                         onClick = { positionSeconds = (positionSeconds - 10).coerceAtLeast(0) }
                     )
@@ -168,29 +176,54 @@ fun PlayerHudScreen(
                     PlayerCircleButton(
                         iconRes = R.drawable.ic_player_forward,
                         desc = "Go forward 10 seconds",
-                        size = 56.dp,
+                        size = 58.dp,
                         iconSize = 30.dp,
                         onClick = { positionSeconds = (positionSeconds + 10).coerceAtMost(totalSeconds) }
                     )
                 }
 
-                // Bottom Title, Scrubber, & Info/Continue Watching Pills
+                // Bottom Title + Audio/Subtitles icons + Scrubber + Info/Continue Watching
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 14.dp)
                 ) {
-                    Text(
-                        text = episode?.title ?: title.genre,
-                        color = Color.White.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Text(
-                        text = title.title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.headlineSmall
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = episode?.title ?: title.genre,
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Text(
+                                text = title.title,
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PlayerCircleButton(
+                                iconRes = R.drawable.ic_player_language,
+                                desc = "Audio: ${appState.playerAudioTrack} selected",
+                                size = 48.dp,
+                                iconSize = 20.dp,
+                                onClick = { activeSheet = PlayerSheetType.AUDIO }
+                            )
+                            PlayerCircleButton(
+                                iconRes = R.drawable.ic_player_subtitles,
+                                desc = "Subtitles: ${appState.playerSubtitleLanguage} selected",
+                                size = 48.dp,
+                                iconSize = 20.dp,
+                                onClick = { activeSheet = PlayerSheetType.SUBTITLES }
+                            )
+                        }
+                    }
+
                     Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -289,6 +322,104 @@ fun PlayerHudScreen(
             }
         }
     }
+
+    if (activeSheet == PlayerSheetType.AUDIO) {
+        val tracks = listOf("Original: English", "Original: English AD")
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = PlayerSheetType.NONE },
+            containerColor = colors.surfaceElevated,
+            shape = AppleTVRadii.SheetTop
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Audio", color = colors.primaryText, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(4.dp))
+                tracks.forEach { track ->
+                    PlayerSheetOptionRow(
+                        title = track,
+                        selected = appState.playerAudioTrack == track,
+                        onClick = {
+                            appState.playerAudioTrack = track
+                            activeSheet = PlayerSheetType.NONE
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (activeSheet == PlayerSheetType.SUBTITLES) {
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = PlayerSheetType.NONE },
+            containerColor = colors.surfaceElevated,
+            shape = AppleTVRadii.SheetTop
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Subtitles", color = colors.primaryText, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(4.dp))
+                listOf("On (Mute)", "Off").forEach { mode ->
+                    PlayerSheetOptionRow(
+                        title = mode,
+                        selected = appState.playerSubtitleMode == mode,
+                        onClick = {
+                            appState.playerSubtitleMode = mode
+                            activeSheet = PlayerSheetType.NONE
+                        }
+                    )
+                }
+                PlayerSheetOptionRow(
+                    title = "Language",
+                    subtitle = appState.playerSubtitleLanguage,
+                    selected = false,
+                    onClick = {
+                        appState.playerSubtitleLanguage = if (appState.playerSubtitleLanguage == "English SDH") "English (CC)" else "English SDH"
+                        activeSheet = PlayerSheetType.NONE
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerSheetOptionRow(
+    title: String,
+    subtitle: String? = null,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalAppleTVColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AppleTVRadii.Small)
+            .clickable { onClick() }
+            .padding(vertical = 12.dp, horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+            if (selected) {
+                Icon(painterResource(R.drawable.ic_sf_checkmark), contentDescription = "Selected", tint = colors.accentBlue, modifier = Modifier.size(18.dp))
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
 }
 
 @Composable
@@ -339,5 +470,6 @@ private fun formatClock(seconds: Int): String {
     val h = s / 3600
     val m = (s % 3600) / 60
     val rem = s % 60
-    return "$h:${m.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}"
+    return if (h > 0) "$h:${m.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}"
+    else "${m.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}"
 }

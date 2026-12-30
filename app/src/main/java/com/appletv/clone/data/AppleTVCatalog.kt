@@ -9,6 +9,14 @@ import androidx.compose.ui.graphics.Color
 import com.appletv.clone.ui.theme.AppearanceMode
 
 @Immutable
+data class CastMember(
+    val id: String,
+    val name: String,
+    val role: String,
+    val accentColor: Color
+)
+
+@Immutable
 data class EpisodeItem(
     val id: String,
     val seasonNumber: Int,
@@ -17,6 +25,7 @@ data class EpisodeItem(
     val synopsis: String,
     val durationMin: Int,
     val progress: Float = 0f,
+    val releaseDate: String = "26 Mar 2025",
     val accentTop: Color,
     val accentBottom: Color
 )
@@ -51,7 +60,7 @@ data class MediaTitle(
     val resumeProgress: Float = 0f,
     val resumeRemaining: String? = null,
     val badges: List<String> = listOf("4K", "Dolby Vision", "Dolby Atmos", "CC", "SDH", "AD"),
-    val contentAdvisory: String = "Language, Mature Themes",
+    val contentAdvisory: String = "Nudity, Sexual Content, Language, Drugs or Drinking",
     val regionOfOrigin: String = "United States",
     val originalAudio: String = "English",
     val audioLanguages: String = "English (Dolby Atmos, Dolby 5.1, AAC, AD), French (Canada), German, Japanese, Spanish (Latin America), Hindi",
@@ -59,6 +68,7 @@ data class MediaTitle(
     val episodes: List<EpisodeItem> = emptyList(),
     val trailers: List<ExtraClip> = emptyList(),
     val bonusContent: List<ExtraClip> = emptyList(),
+    val castAndCrew: List<CastMember> = AppleTVCatalog.defaultCast,
     val top10Rank: Int? = null
 )
 
@@ -72,7 +82,9 @@ data class MlsMatch(
     val homeColor: Color,
     val awayColor: Color,
     val datePill: String,
+    val shortDate: String,
     val stage: String,
+    val venue: String,
     val recap: String,
     val scoreText: String
 )
@@ -84,6 +96,45 @@ enum class NavTab(val label: String) {
     SEARCH("Search")
 }
 
+sealed interface AppRoute {
+    data class ShowDetail(val title: MediaTitle) : AppRoute
+    data class EpisodeDetail(val title: MediaTitle, val episode: EpisodeItem) : AppRoute
+    data class SeeAllShelf(
+        val heading: String,
+        val titles: List<MediaTitle>,
+        val isContinueWatching: Boolean = false
+    ) : AppRoute
+    data class TrailersList(
+        val heading: String,
+        val title: MediaTitle,
+        val clips: List<ExtraClip>
+    ) : AppRoute
+    data class CastCrewList(val title: MediaTitle) : AppRoute
+    data class PersonDetail(val person: CastMember) : AppRoute
+    data class SearchCategory(
+        val categoryTitle: String,
+        val hero: MediaTitle,
+        val items: List<MediaTitle>
+    ) : AppRoute
+    data object MlsSchedule : AppRoute
+    data class MlsMatchDetail(val match: MlsMatch) : AppRoute
+}
+
+enum class SettingsRoute(val title: String) {
+    ROOT("Settings"),
+    ACCOUNT("Account Settings"),
+    APPEARANCE("Appearance"),
+    AUDIO_LANGUAGE("Audio Language"),
+    SIGN_LANGUAGE("Sign Language"),
+    STREAM_MOBILE("Mobile Data Streaming"),
+    STREAM_WIFI("Wi-Fi Streaming"),
+    DL_MOBILE("Mobile Data Downloads"),
+    DL_WIFI("Wi-Fi Downloads"),
+    DL_LANGUAGES("Languages"),
+    PRIVACY("Apple TV App & Privacy"),
+    DIAGNOSTICS("About Diagnostics & Privacy")
+}
+
 sealed interface AppOverlay {
     data object None : AppOverlay
     data object Settings : AppOverlay
@@ -92,23 +143,100 @@ sealed interface AppOverlay {
 
 class AppleTVAppState {
     var activeTab by mutableStateOf(NavTab.APPLE_TV)
-    var selectedDetail by mutableStateOf<MediaTitle?>(null)
+    val routeStack = mutableStateListOf<AppRoute>()
     var activeOverlay by mutableStateOf<AppOverlay>(AppOverlay.None)
+    var settingsRoute by mutableStateOf(SettingsRoute.ROOT)
+    var showCastSheet by mutableStateOf(false)
+    var showPasscodeDialog by mutableStateOf(false)
+
+    // Settings state (all 8 categories + 12 sub-pages)
     var appearanceMode by mutableStateOf(AppearanceMode.SYSTEM)
     var showSportScores by mutableStateOf(false)
     var usePlayHistory by mutableStateOf(true)
     var playNextEpisode by mutableStateOf(true)
     var playRecommendation by mutableStateOf(false)
+    var audioLanguage by mutableStateOf("Auto")
+    var signLanguage by mutableStateOf("Off")
+    var subtitleOnLanguageMismatch by mutableStateOf(true)
+    var subtitleWhenMuted by mutableStateOf(true)
+    var subtitleOnSkipBack by mutableStateOf(true)
+    var contentRestrictionsEnabled by mutableStateOf(false)
+    var streamUseMobileData by mutableStateOf(true)
+    var streamMobileQuality by mutableStateOf("High Quality")
+    var streamWifiQuality by mutableStateOf("High Quality")
+    var downloadUseMobileData by mutableStateOf(true)
+    var downloadMobileQuality by mutableStateOf("Fast Downloads")
+    var downloadWifiQuality by mutableStateOf("Fast Downloads")
+    var downloadDefaultSubtitles by mutableStateOf(true)
+    var downloadSignLanguage by mutableStateOf("Off")
+    var shareViewingHistory by mutableStateOf(true)
+    var shareAnalytics by mutableStateOf(true)
+
+    // Player & playback state
     var heroMuted by mutableStateOf(true)
+    var playerAudioTrack by mutableStateOf("Original: English")
+    var playerSubtitleMode by mutableStateOf("On (Mute)")
+    var playerSubtitleLanguage by mutableStateOf("English SDH")
 
     val watchlistIds = mutableStateListOf("the_studio", "severance", "ted_lasso")
+    val watchedEpisodeIds = mutableStateListOf<String>()
     val downloadedItems = mutableStateListOf<Pair<MediaTitle, EpisodeItem>>()
+    val downloadAudioLanguages = mutableStateListOf(
+        "Original Audio Language",
+        "Device Language: English (India)"
+    )
+
+    val currentRoute: AppRoute?
+        get() = routeStack.lastOrNull()
+
+    fun pushRoute(route: AppRoute) {
+        routeStack.add(route)
+    }
+
+    fun popRoute(): Boolean {
+        if (routeStack.isNotEmpty()) {
+            routeStack.removeAt(routeStack.lastIndex)
+            return true
+        }
+        return false
+    }
+
+    fun clearRoutes() {
+        routeStack.clear()
+    }
+
+    fun openSettings() {
+        settingsRoute = SettingsRoute.ROOT
+        activeOverlay = AppOverlay.Settings
+    }
+
+    fun closeSettingsOrPop(): Boolean {
+        if (showPasscodeDialog) {
+            showPasscodeDialog = false
+            return true
+        }
+        if (settingsRoute != SettingsRoute.ROOT) {
+            settingsRoute = SettingsRoute.ROOT
+            return true
+        }
+        if (activeOverlay == AppOverlay.Settings) {
+            activeOverlay = AppOverlay.None
+            return true
+        }
+        return false
+    }
 
     fun toggleWatchlist(id: String) {
         if (watchlistIds.contains(id)) watchlistIds.remove(id) else watchlistIds.add(id)
     }
 
     fun isInWatchlist(id: String): Boolean = watchlistIds.contains(id)
+
+    fun toggleEpisodeWatched(epId: String) {
+        if (watchedEpisodeIds.contains(epId)) watchedEpisodeIds.remove(epId) else watchedEpisodeIds.add(epId)
+    }
+
+    fun isEpisodeWatched(epId: String): Boolean = watchedEpisodeIds.contains(epId)
 
     fun addDownload(title: MediaTitle, ep: EpisodeItem) {
         if (downloadedItems.none { it.second.id == ep.id }) {
@@ -122,6 +250,28 @@ class AppleTVAppState {
 }
 
 object AppleTVCatalog {
+    val defaultCast: List<CastMember> = listOf(
+        CastMember("seth_rogen", "Seth Rogen", "Matt Remick", Color(0xFF7B4F2A)),
+        CastMember("ike_barinholtz", "Ike Barinholtz", "Sal Saperstein", Color(0xFF3E5C76)),
+        CastMember("catherine_ohara", "Catherine O'Hara", "Patty Leigh", Color(0xFF6B3F5E)),
+        CastMember("chase_sui_wonders", "Chase Sui Wonders", "Quinn Hackett", Color(0xFF2D5E4E)),
+        CastMember("kathryn_hahn", "Kathryn Hahn", "Maya Mason", Color(0xFF6E473B)),
+        CastMember("evan_goldberg", "Evan Goldberg", "Executive Producer", Color(0xFF3A4454)),
+        CastMember("james_weaver", "James Weaver", "Executive Producer", Color(0xFF4B3D52)),
+        CastMember("alex_gregory", "Alex Gregory", "Executive Producer", Color(0xFF36494E)),
+        CastMember("peter_huyck", "Peter Huyck", "Executive Producer", Color(0xFF524438))
+    )
+
+    val audioLanguageOptions: List<String> = listOf(
+        "Auto", "Afrikaans", "Albanian", "Amharic", "Arabic", "Armenian",
+        "Bengali", "Bulgarian", "Catalan", "Chinese (Cantonese)", "Chinese (Mandarin)",
+        "Croatian", "Czech", "Danish", "Dutch", "English", "Estonian", "Finnish",
+        "French", "German", "Greek", "Hebrew", "Hindi", "Hungarian", "Icelandic",
+        "Indonesian", "Italian", "Japanese", "Korean", "Malay", "Norwegian",
+        "Polish", "Portuguese", "Romanian", "Russian", "Spanish", "Swedish",
+        "Tamil", "Telugu", "Thai", "Turkish", "Ukrainian", "Vietnamese"
+    )
+
     private fun makeEpisodes(
         prefix: String,
         seasons: Int,
@@ -138,9 +288,9 @@ object AppleTVCatalog {
                         id = "${prefix}_s${s}_e${e}",
                         seasonNumber = s,
                         episodeNumber = e,
-                        title = if (s == 1 && e == 1) firstTitle else "Chapter ${e}: Turning Point",
+                        title = if (s == 1 && e == 1) firstTitle else if (e == 2) "The Oner" else "Chapter ${e}: Turning Point",
                         synopsis = if (s == 1 && e == 1) firstSynopsis else "Tensions escalate behind the scenes as alliances shift and a high-stakes decision changes everything for the team.",
-                        durationMin = 38 + (e * 3),
+                        durationMin = if (s == 1 && e == 1) 47 else 25 + (e * 4),
                         progress = if (s == 1 && e == 1) firstProgress else 0f,
                         accentTop = c1,
                         accentBottom = c2
@@ -177,7 +327,8 @@ object AppleTVCatalog {
             ),
             trailers = listOf(
                 ExtraClip("st_t1", "Returns: Season 2", "1m", false, Color(0xFF594633), Color(0xFF181410)),
-                ExtraClip("st_t2", "Smile: Season 1", "2m", false, Color(0xFF3E2D23), Color(0xFF120E0C))
+                ExtraClip("st_t2", "Smile: Season 1", "2m", false, Color(0xFF3E2D23), Color(0xFF120E0C)),
+                ExtraClip("st_t3", "Continental: Season 1", "2m", false, Color(0xFF4A3828), Color(0xFF16110D))
             ),
             bonusContent = listOf(
                 ExtraClip("st_b1", "Seth Rogen Interview", "56m", true, Color(0xFF2D4356), Color(0xFF141B24)),
@@ -201,6 +352,8 @@ object AppleTVCatalog {
             artHighlight = Color(0xFF6DD5B4),
             seasonsCount = 2,
             resumeLabel = "Play First Episode",
+            resumeProgress = 0.15f,
+            resumeRemaining = "1h 1m",
             episodes = makeEpisodes(
                 "swagger", 2, Color(0xFF1B4F42), Color(0xFF0D201B),
                 "NBA",
@@ -280,9 +433,9 @@ object AppleTVCatalog {
             artSecondary = Color(0xFF0D1B30),
             artHighlight = Color(0xFFFFD166),
             seasonsCount = 3,
-            resumeLabel = "Resume S1, E4",
+            resumeLabel = "Resume S1, E10",
             resumeProgress = 0.45f,
-            resumeRemaining = "19m",
+            resumeRemaining = "20m",
             episodes = makeEpisodes(
                 "ted", 3, Color(0xFF1A3A69), Color(0xFF0B182C),
                 "Pilot",
@@ -380,6 +533,7 @@ object AppleTVCatalog {
         MediaTitle(
             id = "the_morning_show",
             title = "The Morning Show",
+            eyebrow = "New Season 31 Mar",
             category = "TV Show",
             genre = "Drama",
             rating = "A",
@@ -424,9 +578,10 @@ object AppleTVCatalog {
     )
 
     val continueWatching: List<MediaTitle> = listOf(
-        allTitles[0],
-        allTitles[3],
-        allTitles[4]
+        allTitles[1], // Swagger
+        allTitles[0], // The Studio
+        allTitles[3], // Severance
+        allTitles[4]  // Ted Lasso
     )
 
     val top10: List<MediaTitle> = allTitles.filter { it.top10Rank != null }.sortedBy { it.top10Rank }
@@ -439,19 +594,24 @@ object AppleTVCatalog {
         id = "mls_cup_final",
         homeCode = "VAN",
         awayCode = "NE",
-        homeName = "Vancouver Whitecaps",
-        awayName = "New England Revolution",
+        homeName = "Vancouver",
+        awayName = "New England",
         homeColor = Color(0xFF0A3A7A),
         awayColor = Color(0xFFB5172E),
         datePill = "19 Dec 2026",
-        stage = "Final · 19 Dec",
+        shortDate = "19/12",
+        stage = "Final",
+        venue = "BC Place, Vancouver",
         recap = "Vancouver complete the dream as they win MLS Cup after falling just short in last year's Final.",
         scoreText = "2 - 1"
     )
 
     val mlsSchedule: List<MlsMatch> = listOf(
-        MlsMatch("mls_1", "MIA", "LAFC", "Inter Miami", "LAFC", Color(0xFFF7B5CD), Color(0xFFC39E6D), "20 Feb · 8:30 pm", "Opening Night", "East meets West under the lights in Miami.", "3 - 2"),
-        MlsMatch("mls_2", "SEA", "POR", "Seattle Sounders", "Portland Timbers", Color(0xFF5D9741), Color(0xFF00482B), "20 Feb · 11:30 pm", "Cascadia Cup", "Rivals collide in the Pacific Northwest.", "1 - 1"),
-        MlsMatch("mls_3", "NYC", "CLB", "NYCFC", "Columbus Crew", Color(0xFF6CACE4), Color(0xFFFEDB00), "21 Feb · 7:00 pm", "Matchday 1", "High-tempo possession battle in New York.", "2 - 0")
+        MlsMatch("mls_1", "MIA", "CIN", "Miami", "Cincinnati", Color(0xFFF7B5CD), Color(0xFF003087), "20 Feb · 6:30 am", "20/02", "Opening Night", "Chase Stadium, Fort Lauderdale", "East contenders collide on opening morning.", "3 - 2"),
+        MlsMatch("mls_2", "PHI", "CHI", "Philadelphia", "Chicago", Color(0xFF071B2C), Color(0xFFFF0000), "20 Feb · 11:30 pm", "20/02", "Matchday 1", "Subaru Park, Chester", "High-pressing battle in Philadelphia.", "2 - 1"),
+        MlsMatch("mls_3", "NSH", "NYC", "Nashville", "New York City", Color(0xFFECE83A), Color(0xFF6CACE4), "21 Feb · 1:30 am", "21/02", "Matchday 1", "GEODIS Park, Nashville", "Midfield tempo duel in Nashville.", "1 - 1"),
+        MlsMatch("mls_4", "POR", "SJ", "Portland", "San Jose", Color(0xFF00482B), Color(0xFF0051BA), "21 Feb · 3:30 am", "21/02", "Matchday 1", "Providence Park, Portland", "West Coast rivalry under the lights.", "2 - 0"),
+        MlsMatch("mls_5", "ATL", "TOR", "Atlanta", "Toronto", Color(0xFF80000A), Color(0xFFB81137), "21 Feb · 5:30 am", "21/02", "Matchday 1", "Mercedes-Benz Stadium, Atlanta", "Fast-paced attacking showcase.", "3 - 1"),
+        MlsMatch("mls_6", "ORL", "NE", "Orlando", "New England", Color(0xFF633492), Color(0xFFB5172E), "21 Feb · 5:30 am", "21/02", "Matchday 1", "Inter&Co Stadium, Orlando", "Eastern Conference clash.", "1 - 0")
     )
 }

@@ -64,6 +64,7 @@ fun HomeScreen(
     appState: AppleTVAppState,
     onSelectTitle: (MediaTitle) -> Unit,
     onPlayTitle: (MediaTitle) -> Unit,
+    onOpenSeeAll: (String, List<MediaTitle>, Boolean) -> Unit = { _, _, _ -> },
     onOpenSettings: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
@@ -237,7 +238,7 @@ fun HomeScreen(
 
             item(key = "continue_watching") {
                 Spacer(Modifier.height(22.dp))
-                ShelfHeader(title = "Continue Watching on Apple TV")
+                ShelfHeader(title = "Continue Watching on Apple TV", onClick = { onOpenSeeAll("Continue Watching on Apple TV", AppleTVCatalog.continueWatching, true) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
@@ -251,7 +252,7 @@ fun HomeScreen(
 
             item(key = "top_10") {
                 Spacer(Modifier.height(26.dp))
-                ShelfHeader(title = "Top 10 on Apple TV")
+                ShelfHeader(title = "Top 10 on Apple TV", onClick = { onOpenSeeAll("Top 10 on Apple TV", AppleTVCatalog.top10, false) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
@@ -269,7 +270,7 @@ fun HomeScreen(
 
             item(key = "new_releases") {
                 Spacer(Modifier.height(26.dp))
-                ShelfHeader(title = "New Releases")
+                ShelfHeader(title = "New Releases", onClick = { onOpenSeeAll("New Releases", AppleTVCatalog.newReleases, false) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
@@ -295,7 +296,8 @@ fun HomeScreen(
                 Spacer(Modifier.height(28.dp))
                 ShelfHeader(
                     title = "For You",
-                    subtitle = "Explore movies and shows we think you will love."
+                    subtitle = "Explore movies and shows we think you will love.",
+                    onClick = { onOpenSeeAll("For You", AppleTVCatalog.forYou, false) }
                 )
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
@@ -310,7 +312,7 @@ fun HomeScreen(
 
             item(key = "mood_boosters") {
                 Spacer(Modifier.height(26.dp))
-                ShelfHeader(title = "Mood Boosters")
+                ShelfHeader(title = "Mood Boosters", onClick = { onOpenSeeAll("Mood Boosters", AppleTVCatalog.moodBoosters, false) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
@@ -329,6 +331,7 @@ fun HomeScreen(
             showMute = false,
             isMuted = appState.heroMuted,
             onToggleMute = { appState.heroMuted = !appState.heroMuted },
+            onCast = { appState.showCastSheet = true },
             onOpenSettings = onOpenSettings,
             modifier = Modifier.align(Alignment.TopCenter)
         )

@@ -56,6 +56,7 @@ import com.appletv.clone.ui.theme.SFProRoundedFamily
 @Composable
 fun SearchScreen(
     onSelectTitle: (MediaTitle) -> Unit,
+    onOpenCategory: (String, MediaTitle, List<MediaTitle>) -> Unit = { _, _, _ -> },
     onOpenSettings: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
@@ -133,6 +134,34 @@ fun SearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap),
                 verticalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
             ) {
+                item(key = "cat_apple_tv") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(2f / 3f)
+                            .applePressScale()
+                            .clip(AppleTVRadii.PrimaryCard)
+                            .background(Color(0xFF141416))
+                            .clickable { onOpenCategory("Apple TV", AppleTVCatalog.allTitles[10], AppleTVCatalog.continueWatching) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Apple TV", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Black, fontSize = 16.sp)
+                    }
+                }
+                item(key = "cat_mls") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(2f / 3f)
+                            .applePressScale()
+                            .clip(AppleTVRadii.PrimaryCard)
+                            .background(Color(0xFF0A2E5C))
+                            .clickable { onOpenCategory("MLS", AppleTVCatalog.allTitles[1], AppleTVCatalog.allTitles.take(4)) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("MLS", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    }
+                }
                 items(AppleTVCatalog.allTitles, key = { "grid_${it.id}" }) { item ->
                     PosterCarouselCard(
                         item = item,
