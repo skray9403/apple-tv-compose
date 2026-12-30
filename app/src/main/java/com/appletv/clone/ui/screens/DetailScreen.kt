@@ -20,13 +20,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -190,7 +183,7 @@ fun DetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
+                                    painter = painterResource(R.drawable.ic_sf_play_fill),
                                     contentDescription = null,
                                     tint = Color.Black,
                                     modifier = Modifier.size(20.dp)
@@ -234,7 +227,7 @@ fun DetailScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (inWatchlist) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    painter = painterResource(if (inWatchlist) R.drawable.ic_sf_checkmark else R.drawable.ic_sf_plus),
                                     contentDescription = "Watchlist",
                                     tint = Color.White,
                                     modifier = Modifier.size(22.dp)
@@ -302,7 +295,7 @@ fun DetailScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                             Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                painter = painterResource(R.drawable.ic_sf_chevron_down),
                                 contentDescription = "Select season",
                                 tint = colors.accentBlue,
                                 modifier = Modifier.size(18.dp)
@@ -506,7 +499,7 @@ fun DetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, tint = colors.accentBlue)
+                    Icon(painterResource(R.drawable.ic_sf_downloads), contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(20.dp))
                     Text("Download Episode", color = colors.primaryText, style = MaterialTheme.typography.bodyMedium)
                 }
                 Row(
@@ -521,7 +514,7 @@ fun DetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.primaryText)
+                    Icon(painterResource(R.drawable.ic_sf_play_fill), contentDescription = null, tint = colors.primaryText, modifier = Modifier.size(18.dp))
                     Text("Play Episode", color = colors.primaryText, style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -594,7 +587,7 @@ private fun EpisodeCardItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    painter = painterResource(R.drawable.ic_sf_play_fill),
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)
@@ -625,7 +618,7 @@ private fun EpisodeCardItem(
                 )
                 Spacer(Modifier.weight(1f))
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
+                    painter = painterResource(R.drawable.ic_sf_more_vert),
                     contentDescription = "More",
                     tint = Color.White.copy(alpha = 0.8f),
                     modifier = Modifier
@@ -683,7 +676,7 @@ private fun ExtraClipCard(
             )
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Icon(painterResource(R.drawable.ic_sf_play_fill), contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                 Text(clip.durationLabel, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
             }
         }

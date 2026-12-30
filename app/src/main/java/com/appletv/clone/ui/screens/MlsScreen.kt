@@ -1,5 +1,7 @@
 package com.appletv.clone.ui.screens
 
+import com.appletv.clone.R
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,9 +23,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -181,7 +180,7 @@ fun MlsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                                Icon(painterResource(R.drawable.ic_sf_play_fill), contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                                 Text("Watch", color = Color.Black, style = MaterialTheme.typography.labelLarge)
                             }
                             Box(
@@ -192,7 +191,7 @@ fun MlsScreen(
                                     .background(colors.scrimControlBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Outlined.Info, contentDescription = "Match Info", tint = Color.White, modifier = Modifier.size(22.dp))
+                                Icon(painterResource(R.drawable.ic_sf_info_circle), contentDescription = "Match Info", tint = Color.White, modifier = Modifier.size(22.dp))
                             }
                         }
                     }

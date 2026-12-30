@@ -1,5 +1,7 @@
 package com.appletv.clone.ui.screens
 
+import com.appletv.clone.R
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -222,7 +222,7 @@ fun SettingsScreen(
                     ) {
                         Text(mode.label, color = colors.primaryText, style = MaterialTheme.typography.bodyMedium)
                         if (appState.appearanceMode == mode) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.accentBlue)
+                            Icon(painterResource(R.drawable.ic_sf_checkmark), contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(18.dp))
                         }
                     }
                 }

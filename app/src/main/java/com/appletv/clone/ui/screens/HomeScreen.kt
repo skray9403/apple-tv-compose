@@ -1,5 +1,7 @@
 package com.appletv.clone.ui.screens
 
+import com.appletv.clone.R
+import androidx.compose.ui.res.painterResource
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -24,10 +26,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -179,7 +177,7 @@ fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
+                                            painter = painterResource(R.drawable.ic_sf_play_fill),
                                             contentDescription = null,
                                             tint = Color.Black,
                                             modifier = Modifier.size(20.dp)
@@ -200,7 +198,7 @@ fun HomeScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = if (inWatchlist) Icons.Rounded.Check else Icons.Rounded.Add,
+                                            painter = painterResource(if (inWatchlist) R.drawable.ic_sf_checkmark else R.drawable.ic_sf_plus),
                                             contentDescription = "Watchlist",
                                             tint = Color.White,
                                             modifier = Modifier.size(22.dp)

@@ -22,18 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.outlined.ArrowCircleDown
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.ArrowCircleDown
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -212,13 +200,13 @@ fun AppleTVBottomBar(
                                 modifier = Modifier.size(22.dp)
                             )
                             NavTab.DOWNLOADS -> Icon(
-                                imageVector = if (selected) Icons.Rounded.ArrowCircleDown else Icons.Outlined.ArrowCircleDown,
+                                painter = painterResource(if (selected) R.drawable.ic_sf_downloads_filled else R.drawable.ic_sf_downloads),
                                 contentDescription = tab.label,
                                 tint = contentColor,
                                 modifier = Modifier.size(22.dp)
                             )
                             NavTab.SEARCH -> Icon(
-                                imageVector = if (selected) Icons.Rounded.Search else Icons.Outlined.Search,
+                                painter = painterResource(if (selected) R.drawable.ic_sf_search_filled else R.drawable.ic_sf_search),
                                 contentDescription = tab.label,
                                 tint = contentColor,
                                 modifier = Modifier.size(22.dp)
@@ -289,7 +277,7 @@ fun AppleTVHomeTopBar(
         ) {
             if (showMute && collapseProgress < 0.4f) {
                 Icon(
-                    imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                    painter = painterResource(if (isMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high),
                     contentDescription = if (isMuted) "Unmute" else "Mute",
                     tint = Color.White,
                     modifier = Modifier
@@ -301,7 +289,7 @@ fun AppleTVHomeTopBar(
                 )
             }
             Icon(
-                imageVector = Icons.Rounded.Cast,
+                painter = painterResource(R.drawable.ic_sf_cast),
                 contentDescription = "Start Casting",
                 tint = fgColor,
                 modifier = Modifier.size(22.dp)
@@ -366,7 +354,7 @@ fun SubPageTopBar(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                painter = painterResource(R.drawable.ic_sf_arrow_back),
                 contentDescription = "Back",
                 tint = fgColor,
                 modifier = Modifier.size(20.dp)
@@ -397,7 +385,7 @@ fun SubPageTopBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Cast,
+                        painter = painterResource(R.drawable.ic_sf_cast),
                         contentDescription = "Cast",
                         tint = fgColor,
                         modifier = Modifier.size(19.dp)
@@ -415,7 +403,7 @@ fun SubPageTopBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Share,
+                        painter = painterResource(R.drawable.ic_sf_share),
                         contentDescription = "Share",
                         tint = fgColor,
                         modifier = Modifier.size(19.dp)
@@ -447,7 +435,7 @@ fun ShelfHeader(
             )
             if (showChevron) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    painter = painterResource(R.drawable.ic_sf_chevron_forward),
                     contentDescription = null,
                     tint = colors.secondaryText,
                     modifier = Modifier.size(22.dp)
@@ -520,7 +508,7 @@ fun ContinueWatchingCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    painter = painterResource(R.drawable.ic_sf_play_fill),
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)
@@ -734,22 +722,30 @@ fun TechBadgeRow(
                     tint = badgeTint,
                     modifier = Modifier.size(width = 21.dp, height = 12.dp)
                 )
-                "SDH" -> Box(
-                    modifier = Modifier
-                        .height(12.dp)
-                        .border(0.9.dp, badgeTint, AppleTVRadii.Badge)
-                        .padding(horizontal = 3.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "SDH",
-                        color = badgeTint,
-                        fontFamily = SFProFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 7.sp,
-                        lineHeight = 8.sp
-                    )
-                }
+                "SDH" -> Icon(
+                    painter = painterResource(R.drawable.badge_sdh),
+                    contentDescription = "Subtitles for Deaf and Hard of Hearing",
+                    tint = badgeTint,
+                    modifier = Modifier.size(width = 25.dp, height = 12.dp)
+                )
+                "HDR" -> Icon(
+                    painter = painterResource(R.drawable.badge_hdr),
+                    contentDescription = "HDR",
+                    tint = badgeTint,
+                    modifier = Modifier.size(width = 24.dp, height = 12.dp)
+                )
+                "HDR10+" -> Icon(
+                    painter = painterResource(R.drawable.badge_hdr10),
+                    contentDescription = "HDR10+",
+                    tint = badgeTint,
+                    modifier = Modifier.size(width = 32.dp, height = 12.dp)
+                )
+                "HD" -> Icon(
+                    painter = painterResource(R.drawable.badge_hd),
+                    contentDescription = "HD",
+                    tint = badgeTint,
+                    modifier = Modifier.size(width = 20.dp, height = 12.dp)
+                )
                 "AD" -> Icon(
                     painter = painterResource(R.drawable.badge_ad),
                     contentDescription = "Audio Descriptions",

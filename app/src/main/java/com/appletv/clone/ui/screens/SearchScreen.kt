@@ -1,5 +1,7 @@
 package com.appletv.clone.ui.screens
 
+import com.appletv.clone.R
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,11 +25,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -120,7 +117,7 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(20.dp))
+                Icon(painterResource(R.drawable.ic_sf_search), contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(20.dp))
                 Text("Shows, Movies and More", color = colors.secondaryText, style = MaterialTheme.typography.bodyMedium)
             }
 
@@ -156,7 +153,7 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    painter = painterResource(R.drawable.ic_sf_arrow_back),
                     contentDescription = "Back",
                     tint = colors.primaryText,
                     modifier = Modifier
@@ -184,7 +181,7 @@ fun SearchScreen(
                 }
                 if (query.isNotEmpty()) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        painter = painterResource(R.drawable.ic_sf_xmark),
                         contentDescription = "Clear",
                         tint = colors.secondaryText,
                         modifier = Modifier
@@ -215,7 +212,7 @@ fun SearchScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(18.dp))
+                            Icon(painterResource(R.drawable.ic_sf_search), contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(18.dp))
                             Text(query, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
                         }
                     }
@@ -256,7 +253,7 @@ fun SearchScreen(
                             Text("${item.category} · ${item.genre}", color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
                         }
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
+                            painter = painterResource(R.drawable.ic_sf_more_vert),
                             contentDescription = "More",
                             tint = colors.secondaryText,
                             modifier = Modifier.size(20.dp)

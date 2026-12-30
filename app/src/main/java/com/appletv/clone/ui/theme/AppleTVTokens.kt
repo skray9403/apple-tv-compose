@@ -112,11 +112,11 @@ private val DarkAppleColors = AppleTVColors(
 val LocalAppleTVColors = staticCompositionLocalOf { DarkAppleColors }
 
 val SFProDisplayFamily = FontFamily(
-    Font(R.font.sf_pro_display_regular, FontWeight.Normal),
-    Font(R.font.sf_pro_display_medium, FontWeight.Medium),
-    Font(R.font.sf_pro_display_semibold, FontWeight.SemiBold),
+    Font(R.font.sf_pro_text_regular, FontWeight.Normal),
+    Font(R.font.sf_pro_text_medium, FontWeight.Medium),
+    Font(R.font.sf_pro_text_semibold, FontWeight.SemiBold),
     Font(R.font.sf_pro_display_bold, FontWeight.Bold),
-    Font(R.font.sf_pro_display_heavy, FontWeight.ExtraBold),
+    Font(R.font.sf_pro_display_black, FontWeight.ExtraBold),
     Font(R.font.sf_pro_display_black, FontWeight.Black)
 )
 
@@ -130,8 +130,6 @@ val SFProTextFamily = FontFamily(
 val SFProFamily = SFProDisplayFamily
 
 val SFProRoundedFamily = FontFamily(
-    Font(R.font.sf_pro_rounded_regular, FontWeight.Normal),
-    Font(R.font.sf_pro_rounded_medium, FontWeight.Medium),
     Font(R.font.sf_pro_rounded_semibold, FontWeight.SemiBold),
     Font(R.font.sf_pro_rounded_bold, FontWeight.Bold),
     Font(R.font.sf_pro_rounded_black, FontWeight.Black)

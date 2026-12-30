@@ -1,5 +1,7 @@
 package com.appletv.clone.ui.screens
 
+import com.appletv.clone.R
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,9 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -134,7 +133,7 @@ fun DownloadsScreen(
                                 modifier = Modifier.fillMaxSize()
                             )
                             Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
+                                painter = painterResource(R.drawable.ic_sf_play_fill),
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier
@@ -149,7 +148,7 @@ fun DownloadsScreen(
                             Text("${ep.durationMin} min · Downloaded", color = colors.tertiaryText, style = MaterialTheme.typography.labelSmall)
                         }
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            painter = painterResource(R.drawable.ic_sf_trash),
                             contentDescription = "Remove download",
                             tint = colors.secondaryText,
                             modifier = Modifier

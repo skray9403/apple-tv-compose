@@ -1,5 +1,8 @@
 package com.appletv.clone.ui.screens
 
+import com.appletv.clone.R
+import androidx.compose.ui.res.painterResource
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,17 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -52,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -138,14 +129,14 @@ fun PlayerHudScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PlayerCircleButton(Icons.Rounded.Close, "Exit", 44.dp, 20.dp, onClick = onExit)
-                        PlayerCircleButton(Icons.Rounded.PictureInPictureAlt, "Picture-in-picture", 44.dp, 20.dp, onClick = {})
+                        PlayerCircleButton(R.drawable.ic_player_exit, "Exit", 44.dp, 20.dp, onClick = onExit)
+                        PlayerCircleButton(R.drawable.ic_sf_pip_enter, "Picture-in-picture", 44.dp, 20.dp, onClick = {})
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PlayerCircleButton(Icons.Rounded.Cast, "Cast", 44.dp, 20.dp, onClick = {})
-                        PlayerCircleButton(Icons.Rounded.Share, "Share", 44.dp, 20.dp, onClick = {})
+                        PlayerCircleButton(R.drawable.ic_sf_cast, "Cast", 44.dp, 20.dp, onClick = {})
+                        PlayerCircleButton(R.drawable.ic_sf_share, "Share", 44.dp, 20.dp, onClick = {})
                         PlayerCircleButton(
-                            icon = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            iconRes = if (isMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high,
                             desc = "Mute",
                             size = 44.dp,
                             iconSize = 20.dp,
@@ -161,21 +152,21 @@ fun PlayerHudScreen(
                     horizontalArrangement = Arrangement.spacedBy(32.dp)
                 ) {
                     PlayerCircleButton(
-                        icon = Icons.Rounded.Replay10,
+                        iconRes = R.drawable.ic_player_rewind,
                         desc = "Go back 10 seconds",
                         size = 56.dp,
                         iconSize = 30.dp,
                         onClick = { positionSeconds = (positionSeconds - 10).coerceAtLeast(0) }
                     )
                     PlayerCircleButton(
-                        icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        iconRes = if (isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play,
                         desc = if (isPlaying) "Pause" else "Play",
                         size = 72.dp,
                         iconSize = 40.dp,
                         onClick = { isPlaying = !isPlaying }
                     )
                     PlayerCircleButton(
-                        icon = Icons.Rounded.Forward10,
+                        iconRes = R.drawable.ic_player_forward,
                         desc = "Go forward 10 seconds",
                         size = 56.dp,
                         iconSize = 30.dp,
@@ -302,7 +293,7 @@ fun PlayerHudScreen(
 
 @Composable
 private fun PlayerCircleButton(
-    icon: ImageVector,
+    @DrawableRes iconRes: Int,
     desc: String,
     size: Dp,
     iconSize: Dp,
@@ -317,7 +308,7 @@ private fun PlayerCircleButton(
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(imageVector = icon, contentDescription = desc, tint = Color.White, modifier = Modifier.size(iconSize))
+        Icon(painter = painterResource(iconRes), contentDescription = desc, tint = Color.White, modifier = Modifier.size(iconSize))
     }
 }
 
