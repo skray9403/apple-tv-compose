@@ -44,6 +44,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -390,10 +392,10 @@ fun DetailScreen(
                         }
                         Spacer(Modifier.height(12.dp))
                         TechBadgeRow(
-                            year = title.year,
+                            year = resolvedTitle.year,
                             runtime = resolvedTitle.runtimeLabel,
-                            rating = resolvedTitle.rating,
-                            badges = title.badges,
+                            rating = resolvedTitle.rating.takeUnless { it.equals("NR", ignoreCase = true) }.orEmpty(),
+                            badges = resolvedTitle.badges,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -559,17 +561,29 @@ fun DetailScreen(
                 }
             }
 
-            if (resolvedTitle.trailers.isNotEmpty()) {
+            val playableTrailers = resolvedTitle.trailers.filter { !it.youtubeKey.isNullOrBlank() }
+            if (playableTrailers.isNotEmpty()) {
                 item(key = "trailers_shelf") {
                     Spacer(Modifier.height(26.dp))
-                    ShelfHeader(title = "Trailers", onClick = { onOpenTrailers("Trailers", title, resolvedTitle.trailers) })
+                    ShelfHeader(title = "Trailers", onClick = { onOpenTrailers("Trailers", title, playableTrailers) })
                     Spacer(Modifier.height(12.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
                     ) {
-                        items(resolvedTitle.trailers, key = { it.id }) { clip ->
-                            ExtraClipCard(clip = clip, onClick = { onPlayEpisode(title, null) })
+                        items(playableTrailers, key = { it.id }) { clip ->
+                            ExtraClipCard(
+                                clip = clip,
+                                onClick = {
+                                    clip.youtubeKey?.takeIf { it.isNotBlank() }?.let { ytKey ->
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytKey"))
+                                            )
+                                        }
+                                    }
+                                }
+                            )
                         }
                     }
                 }
@@ -611,9 +625,10 @@ fun DetailScreen(
                 }
             }
 
+            if (resolvedTitle.castAndCrew.isNotEmpty()) {
             item(key = "cast_crew_shelf") {
                 Spacer(Modifier.height(26.dp))
-                ShelfHeader(title = "Cast & Crew", onClick = { onOpenCastCrew(title) })
+                ShelfHeader(title = "Cast & Crew", onClick = { onOpenCastCrew(resolvedTitle) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
@@ -641,6 +656,14 @@ fun DetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 24.sp
                                 )
+                                if (!member.profileUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = member.profileUrl,
+                                        contentDescription = member.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -662,35 +685,40 @@ fun DetailScreen(
                 }
             }
 
+            }
+
             item(key = "detail_footer") {
-                Spacer(Modifier.height(30.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("Information", color = colors.primaryText, style = MaterialTheme.typography.headlineSmall)
-                    FooterMetaPair("Rated", resolvedTitle.rating)
-                    FooterMetaPair("Content Advisories", title.contentAdvisory)
-                    FooterMetaPair("Region of Origin", resolvedTitle.regionOfOrigin)
-
-                    Spacer(Modifier.height(6.dp))
-                    Text("Languages", color = colors.primaryText, style = MaterialTheme.typography.headlineSmall)
-                    FooterMetaPair("Original Audio", title.originalAudio)
-                    FooterMetaPair("Audio", title.audioLanguages)
-                    FooterMetaPair("Subtitles", title.subtitleLanguages)
-
-                    Spacer(Modifier.height(6.dp))
-                    Text("Accessibility", color = colors.primaryText, style = MaterialTheme.typography.headlineSmall)
-                    AccessibilityBadgeBlock(
-                        badge = "SDH",
-                        description = "Subtitles for the deaf and hard of hearing (SDH) refer to subtitles in the original language with the addition of relevant non-dialogue information."
-                    )
-                    AccessibilityBadgeBlock(
-                        badge = "AD",
-                        description = "Audio descriptions (AD) refer to a narration track describing what is happening on screen to provide context for those who are blind or have low vision."
-                    )
+                val infoPairs = buildList {
+                    val sourceLabel = when (resolvedTitle.sourceType.uppercase()) {
+                        "LOCAL" -> if (!resolvedTitle.localUri.isNullOrBlank()) "On This Device" else null
+                        "GDRIVE" -> "Google Drive"
+                        "STREMIO" -> "Stremio Plugin"
+                        else -> resolvedTitle.sourceType.takeIf { it.isNotBlank() }
+                    }
+                    if (!sourceLabel.isNullOrBlank()) add("Source" to sourceLabel)
+                    if (!resolvedTitle.fileName.isNullOrBlank()) add("File" to resolvedTitle.fileName)
+                    if (resolvedTitle.year > 1900) add("Released" to resolvedTitle.year.toString())
+                    if (resolvedTitle.genre.isNotBlank()) add("Genre" to resolvedTitle.genre)
+                    if (resolvedTitle.runtimeLabel.isNotBlank()) add("Runtime" to resolvedTitle.runtimeLabel)
+                    if (resolvedTitle.rating.isNotBlank() && !resolvedTitle.rating.equals("NR", ignoreCase = true)) {
+                        add("Rating" to resolvedTitle.rating)
+                    }
+                    if (resolvedTitle.regionOfOrigin.isNotBlank()) add("Region of Origin" to resolvedTitle.regionOfOrigin)
+                    if (!resolvedTitle.imdbId.isNullOrBlank()) add("IMDb ID" to resolvedTitle.imdbId)
+                }
+                if (infoPairs.isNotEmpty()) {
+                    Spacer(Modifier.height(30.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Information", color = colors.primaryText, style = MaterialTheme.typography.headlineSmall)
+                        infoPairs.forEach { (k, v) ->
+                            FooterMetaPair(k, v)
+                        }
+                    }
                 }
             }
         }
@@ -998,7 +1026,8 @@ private fun ExtraClipCard(
             primary = clip.accentTop,
             secondary = clip.accentBottom,
             highlight = Color.White.copy(alpha = 0.2f),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            imageUrl = clip.youtubeKey?.takeIf { it.isNotBlank() }?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
         )
         Box(
             modifier = Modifier
