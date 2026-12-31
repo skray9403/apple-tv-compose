@@ -24,6 +24,9 @@ android {
         versionName = "3.2.0-clone"
         vectorDrawables.useSupportLibrary = true
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
