@@ -510,6 +510,31 @@ class AppleTVAppState {
         }
     }
 
+    suspend fun importDriveDocumentUris(context: Context, uris: List<android.net.Uri>) {
+        if (uris.isEmpty() || isScanningDrive) return
+        isScanningDrive = true
+        try {
+            GoogleDriveRepository.importDocumentUris(
+                context = context,
+                uris = uris,
+                tmdbApiKey = effectiveTmdbKey,
+                onProgress = { msg -> driveScanStatus = msg }
+            ).fold(
+                onSuccess = { imported ->
+                    val merged = (imported + driveLibraryTitles).distinctBy { it.id }
+                    driveLibraryTitles = merged
+                    LibraryCache.save(context, merged, "drive_library_cache.json")
+                    driveScanStatus = "Added ${imported.size} Google Drive title${if (imported.size == 1) "" else "s"} (${merged.size} total)"
+                },
+                onFailure = { err ->
+                    driveScanStatus = "Drive import error: ${err.message}"
+                }
+            )
+        } finally {
+            isScanningDrive = false
+        }
+    }
+
     suspend fun scanDriveLibrary(context: Context) {
         if (isScanningDrive) return
         isScanningDrive = true

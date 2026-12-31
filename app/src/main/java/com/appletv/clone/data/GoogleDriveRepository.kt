@@ -1,6 +1,9 @@
 package com.appletv.clone.data
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -353,4 +356,185 @@ object GoogleDriveRepository {
 
         return out
     }
+
+    suspend fun importDocumentUris(
+        context: Context,
+        uris: List<Uri>,
+        tmdbApiKey: String,
+        onProgress: (String) -> Unit = {}
+    ): Result<List<MediaTitle>> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (uris.isEmpty()) return@runCatching emptyList()
+            val rows = mutableListOf<Pair<Uri, Pair<String, ParsedMediaFile>>>()
+            for (uri in uris) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                var displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Drive Video"
+                runCatching {
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            c.getString(0)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                        }
+                    }
+                }
+                val parsed = FilenameParser.parse(displayName)
+                rows.add(uri to (displayName to parsed))
+            }
+
+            val tvGroups = linkedMapOf<String, MutableList<Pair<Uri, Pair<String, ParsedMediaFile>>>>()
+            val movieRows = mutableListOf<Pair<Uri, Pair<String, ParsedMediaFile>>>()
+            for (row in rows) {
+                if (row.second.second.isTvShow) {
+                    tvGroups.getOrPut(row.second.second.cleanTitle.lowercase()) { mutableListOf() }.add(row)
+                } else {
+                    movieRows.add(row)
+                }
+            }
+
+            val results = mutableListOf<MediaTitle>()
+            val totalGroups = tvGroups.size + movieRows.size
+            var processed = 0
+
+            for ((_, epsRows) in tvGroups) {
+                processed++
+                val first = epsRows.first()
+                val showTitle = first.second.second.cleanTitle
+                onProgress("Matching Drive $processed/$totalGroups: $showTitle")
+                val matched = if (showTitle.length >= 2) {
+                    val tmdbHit = if (tmdbApiKey.isNotBlank()) {
+                        TmdbRepository.matchFilenameToTmdb(
+                            apiKey = tmdbApiKey,
+                            cleanTitle = showTitle,
+                            isTvShow = true,
+                            year = first.second.second.year
+                        ).getOrNull()
+                    } else null
+                    tmdbHit ?: CinemetaRepository.matchFilename(
+                        cleanTitle = showTitle,
+                        isTvShow = true,
+                        year = first.second.second.year
+                    ).getOrNull()
+                } else null
+
+                val pal = paletteFor(showTitle.hashCode())
+                val sortedEps = epsRows.sortedWith(
+                    compareBy({ it.second.second.seasonNumber ?: 1 }, { it.second.second.episodeNumber ?: 1 })
+                )
+                val seasonsCount = sortedEps.maxOfOrNull { it.second.second.seasonNumber ?: 1 } ?: 1
+                val episodeItems = sortedEps.map { (uri, pair) ->
+                    val (fname, parsed) = pair
+                    val sNum = parsed.seasonNumber ?: 1
+                    val eNum = parsed.episodeNumber ?: 1
+                    val metaEp = matched?.episodes?.firstOrNull { it.seasonNumber == sNum && it.episodeNumber == eNum }
+                    EpisodeItem(
+                        id = "drive_saf_${abs(uri.toString().hashCode())}",
+                        seasonNumber = sNum,
+                        episodeNumber = eNum,
+                        title = metaEp?.title?.takeIf { it.isNotBlank() } ?: "Episode $eNum",
+                        synopsis = metaEp?.synopsis?.takeIf { it.isNotBlank() } ?: fname,
+                        durationMin = metaEp?.durationMin ?: 48,
+                        progress = 0f,
+                        releaseDate = metaEp?.releaseDate ?: "Google Drive",
+                        accentTop = matched?.artPrimary ?: pal.first,
+                        accentBottom = matched?.artSecondary ?: pal.second,
+                        stillUrl = metaEp?.stillUrl ?: matched?.backdropUrl,
+                        localUri = uri.toString()
+                    )
+                }
+                results.add(
+                    MediaTitle(
+                        id = "drive_tv_${abs(showTitle.lowercase().hashCode())}",
+                        title = matched?.title ?: showTitle,
+                        eyebrow = "GOOGLE DRIVE · ${episodeItems.size} EPISODE${if (episodeItems.size > 1) "S" else ""}",
+                        category = "TV Show",
+                        genre = matched?.genre ?: "Google Drive Series",
+                        rating = matched?.rating ?: "NR",
+                        year = matched?.year ?: (first.second.second.year ?: 2025),
+                        runtimeLabel = "$seasonsCount Season${if (seasonsCount > 1) "s" else ""} · ${episodeItems.size} Files",
+                        synopsis = matched?.synopsis ?: "Streamed from Google Drive (${first.second.first}).",
+                        heroTint = matched?.heroTint ?: pal.first,
+                        artPrimary = matched?.artPrimary ?: pal.first,
+                        artSecondary = matched?.artSecondary ?: pal.second,
+                        artHighlight = matched?.artHighlight ?: pal.third,
+                        seasonsCount = seasonsCount,
+                        resumeLabel = "Play S${episodeItems.first().seasonNumber} E${episodeItems.first().episodeNumber}",
+                        badges = matched?.badges?.ifEmpty { listOf("HD") } ?: listOf("HD"),
+                        episodes = episodeItems,
+                        cast = matched?.cast.orEmpty(),
+                        trailers = matched?.trailers.orEmpty(),
+                        tmdbId = matched?.tmdbId,
+                        tmdbMediaType = matched?.tmdbMediaType ?: "tv",
+                        imdbId = matched?.imdbId,
+                        posterUrl = matched?.posterUrl,
+                        backdropUrl = matched?.backdropUrl,
+                        logoUrl = matched?.logoUrl,
+                        localUri = episodeItems.firstOrNull()?.localUri,
+                        fileName = first.second.first,
+                        sourceType = "DRIVE"
+                    )
+                )
+            }
+
+            for ((uri, pair) in movieRows) {
+                processed++
+                val (fname, parsed) = pair
+                val movieTitle = parsed.cleanTitle
+                onProgress("Matching Drive $processed/$totalGroups: $movieTitle")
+                val matched = if (movieTitle.length >= 2) {
+                    val tmdbHit = if (tmdbApiKey.isNotBlank()) {
+                        TmdbRepository.matchFilenameToTmdb(
+                            apiKey = tmdbApiKey,
+                            cleanTitle = movieTitle,
+                            isTvShow = false,
+                            year = parsed.year
+                        ).getOrNull()
+                    } else null
+                    tmdbHit ?: CinemetaRepository.matchFilename(
+                        cleanTitle = movieTitle,
+                        isTvShow = false,
+                        year = parsed.year
+                    ).getOrNull()
+                } else null
+
+                val pal = paletteFor(uri.toString().hashCode())
+                results.add(
+                    MediaTitle(
+                        id = "drive_mov_${abs(uri.toString().hashCode())}",
+                        title = matched?.title ?: movieTitle,
+                        eyebrow = "GOOGLE DRIVE",
+                        category = "Film",
+                        genre = matched?.genre ?: "Google Drive Film",
+                        rating = matched?.rating ?: "NR",
+                        year = matched?.year ?: (parsed.year ?: 2025),
+                        runtimeLabel = matched?.runtimeLabel ?: "Google Drive",
+                        synopsis = matched?.synopsis ?: "Streamed from Google Drive ($fname).",
+                        heroTint = matched?.heroTint ?: pal.first,
+                        artPrimary = matched?.artPrimary ?: pal.first,
+                        artSecondary = matched?.artSecondary ?: pal.second,
+                        artHighlight = matched?.artHighlight ?: pal.third,
+                        seasonsCount = 0,
+                        resumeLabel = "Play",
+                        badges = matched?.badges?.ifEmpty { listOf("HD") } ?: listOf("HD"),
+                        cast = matched?.cast.orEmpty(),
+                        trailers = matched?.trailers.orEmpty(),
+                        tmdbId = matched?.tmdbId,
+                        tmdbMediaType = matched?.tmdbMediaType ?: "movie",
+                        imdbId = matched?.imdbId,
+                        posterUrl = matched?.posterUrl,
+                        backdropUrl = matched?.backdropUrl,
+                        logoUrl = matched?.logoUrl,
+                        localUri = uri.toString(),
+                        fileName = fname,
+                        sourceType = "DRIVE"
+                    )
+                )
+            }
+            results
+        }
+    }
+
 }

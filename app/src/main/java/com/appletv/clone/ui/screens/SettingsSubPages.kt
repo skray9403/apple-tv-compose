@@ -47,6 +47,8 @@ import kotlinx.coroutines.Job
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -541,6 +543,14 @@ fun DataSourcesSubPage(
         }
     }
 
+    val drivePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch { appState.importDriveDocumentUris(context, uris) }
+        }
+    }
+
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { res ->
@@ -693,7 +703,7 @@ fun DataSourcesSubPage(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Sign in with Google Drive (drive.readonly) or paste an OAuth/rclone Access Token or Refresh Token to scan & stream 4K/HDR videos directly.",
+                            text = "Pick videos directly from your phone's signed-in Google Drive app (zero OAuth setup needed), or paste an OAuth/rclone token below for full folder scanning.",
                             color = colors.secondaryText,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -703,38 +713,38 @@ fun DataSourcesSubPage(
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xFF1A73E8))
-                                .clickable {
-                                    val req = AuthorizationRequest.builder()
-                                        .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.readonly")))
-                                        .build()
-                                    Identity.getAuthorizationClient(context)
-                                        .authorize(req)
-                                        .addOnSuccessListener { authResult ->
-                                            if (authResult.hasResolution()) {
-                                                val pi = authResult.pendingIntent
-                                                if (pi != null) {
-                                                    driveAuthLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                                                }
-                                            } else {
-                                                val tok = authResult.accessToken.orEmpty()
-                                                if (tok.isNotBlank()) {
-                                                    driveTokenInput = tok
-                                                    BackendPreferences.saveDriveAccessToken(context, tok, System.currentTimeMillis() + 3300_000L)
-                                                    appState.loadBackendPrefs(context)
-                                                    scope.launch { appState.scanDriveLibrary(context) }
-                                                }
-                                            }
-                                        }
-                                        .addOnFailureListener { err ->
-                                            appState.driveScanStatus = "Google Sign-In needs Cloud OAuth SHA-1, or paste token below (${err.message})"
-                                        }
+                                .clickable(enabled = !appState.isScanningDrive) {
+                                    drivePickerLauncher.launch(arrayOf("video/*"))
                                 },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Sign in with Google Drive",
+                                text = if (appState.isScanningDrive) "Importing Drive Videos..." else "Pick Videos from Google Drive",
                                 color = Color.White,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .clickable {
+                                    runCatching {
+                                        val intent = Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://developers.google.com/oauthplayground/?scope=https://www.googleapis.com/auth/drive.readonly")
+                                        )
+                                        context.startActivity(intent)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Get OAuth Token in Browser (Optional API Scan)",
+                                color = colors.accentBlue,
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
                         Box(
