@@ -1,5 +1,6 @@
 package com.appletv.clone
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -85,11 +86,24 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var pipModeState by mutableStateOf(false)
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipModeState = isInPictureInPictureMode
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val appState = remember { AppleTVAppState().apply { loadBackendPrefs(this@MainActivity) } }
+            LaunchedEffect(pipModeState) {
+                appState.isInPipMode = pipModeState
+            }
             LaunchedEffect(Unit) {
                 appState.loadLocalLibraryCache(this@MainActivity)
                 appState.loadDriveLibraryCache(this@MainActivity)
@@ -117,9 +131,11 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
 
     // Enforce authentic Apple TV back hierarchy:
     // CastSheet -> Passcode -> Settings Sub-page -> Settings Root -> Player -> RouteStack -> Non-Home Tab -> Apple TV Tab -> Exit
+    val isFullscreenPlayer = appState.activeOverlay is AppOverlay.Player && !appState.isPlayerMinimized && !appState.isInPipMode
     val canGoBack = appState.showCastSheet ||
         appState.showPasscodeDialog ||
-        appState.activeOverlay != AppOverlay.None ||
+        appState.activeOverlay == AppOverlay.Settings ||
+        isFullscreenPlayer ||
         appState.routeStack.isNotEmpty() ||
         appState.activeTab != NavTab.HOME
 
@@ -127,7 +143,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
         when {
             appState.showCastSheet -> appState.showCastSheet = false
             appState.activeOverlay == AppOverlay.Settings -> appState.closeSettingsOrPop()
-            appState.activeOverlay != AppOverlay.None -> appState.activeOverlay = AppOverlay.None
+            isFullscreenPlayer -> appState.isPlayerMinimized = true
             appState.routeStack.isNotEmpty() -> appState.popRoute()
             appState.activeTab != NavTab.HOME -> appState.activeTab = NavTab.HOME
         }
@@ -170,6 +186,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
                 launch { playerEnter.animateTo(0f, AppleTVMotion.zoomExitTween()) }
             }
             appState.activeOverlay = AppOverlay.None
+            appState.isPlayerMinimized = false
             isClosingPlayer = false
         }
     }
@@ -186,8 +203,9 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
         }
     }
 
-    LaunchedEffect(activePlayer != null) {
+    LaunchedEffect(activePlayer) {
         if (activePlayer != null) {
+            appState.isPlayerMinimized = false
             isClosingPlayer = false
             playerDrag.snapTo(0f)
             playerEnter.snapTo(0f)
@@ -215,7 +233,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
                     if (isSettingsOpen) {
                         val eff = (settingsEnter.value * (1f - settingsDrag.value * 0.65f)).coerceIn(0f, 1f)
                         translationX = -size.width * 0.25f * eff
-                    } else if (activePlayer != null) {
+                    } else if (activePlayer != null && !appState.isPlayerMinimized && !appState.isInPipMode) {
                         val eff = (playerEnter.value * (1f - playerDrag.value * 0.55f)).coerceIn(0f, 1f)
                         val s = lerp(1f, 0.96f, eff)
                         scaleX = s
@@ -307,7 +325,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
         }
 
         // Scrim over Layer 0 when Settings/Player overlay is open
-        if (isSettingsOpen || activePlayer != null) {
+        if (isSettingsOpen || (activePlayer != null && !appState.isPlayerMinimized && !appState.isInPipMode)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -369,7 +387,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
 
         // Layer 2: Player Overlay with live Predictive Back shrink/round
         if (activePlayer != null) {
-            PredictiveBackHandler(enabled = !appState.showCastSheet) { backEvents ->
+            PredictiveBackHandler(enabled = !appState.showCastSheet && !appState.isPlayerMinimized && !appState.isInPipMode) { backEvents ->
                 try {
                     backEvents.collect { event ->
                         if (!isClosingPlayer) {
@@ -388,20 +406,24 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val enter = playerEnter.value.coerceIn(0f, 1f)
-                        val d = playerDrag.value.coerceIn(0f, 1f)
-                        val sign = if (playerDragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                        val baseScale = lerp(0.92f, 1f, enter)
-                        val dragScale = lerp(1f, 0.86f, d)
-                        scaleX = baseScale * dragScale
-                        scaleY = baseScale * dragScale
-                        translationX = sign * d * overlayShiftMaxPx
-                        alpha = enter.coerceIn(0f, 1f)
-                        val corner = lerp(0f, overlayCornerMaxPx, d)
-                        shape = if (corner > 0.5f) RoundedCornerShape(corner) else RectangleShape
-                        clip = corner > 0.5f
-                    }
+                    .then(
+                        if (!appState.isPlayerMinimized && !appState.isInPipMode) {
+                            Modifier.graphicsLayer {
+                                val enter = playerEnter.value.coerceIn(0f, 1f)
+                                val d = playerDrag.value.coerceIn(0f, 1f)
+                                val sign = if (playerDragEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                                val baseScale = lerp(0.92f, 1f, enter)
+                                val dragScale = lerp(1f, 0.86f, d)
+                                scaleX = baseScale * dragScale
+                                scaleY = baseScale * dragScale
+                                translationX = sign * d * overlayShiftMaxPx
+                                alpha = enter.coerceIn(0f, 1f)
+                                val corner = lerp(0f, overlayCornerMaxPx, d)
+                                shape = if (corner > 0.5f) RoundedCornerShape(corner) else RectangleShape
+                                clip = corner > 0.5f
+                            }
+                        } else Modifier
+                    )
             ) {
                 PlayerHudScreen(
                     title = activePlayer.title,

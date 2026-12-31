@@ -167,6 +167,8 @@ class AppleTVAppState {
     var settingsRoute by mutableStateOf(SettingsRoute.ROOT)
     var showCastSheet by mutableStateOf(false)
     var showPasscodeDialog by mutableStateOf(false)
+    var isPlayerMinimized by mutableStateOf(false)
+    var isInPipMode by mutableStateOf(false)
 
     // Settings state (all 8 categories + 12 sub-pages)
     var appearanceMode by mutableStateOf(AppearanceMode.SYSTEM)
@@ -197,7 +199,7 @@ class AppleTVAppState {
     var playerSubtitleMode by mutableStateOf("On (Mute)")
     var playerSubtitleLanguage by mutableStateOf("English SDH")
 
-    val watchlistIds = mutableStateListOf("the_studio", "severance", "ted_lasso")
+    val watchlistIds = mutableStateListOf<String>()
     val watchedEpisodeIds = mutableStateListOf<String>()
     val downloadedItems = mutableStateListOf<Pair<MediaTitle, EpisodeItem>>()
     val downloadAudioLanguages = mutableStateListOf(
@@ -317,7 +319,7 @@ class AppleTVAppState {
             .filter { !it.completed && it.positionMs > 10_000L && it.durationMs > 0L && it.progressFraction < 0.92f }
             .sortedByDescending { it.updatedAtMs }
             .distinctBy { it.titleId }
-        if (activeEntries.isEmpty()) return AppleTVCatalog.continueWatching
+        if (activeEntries.isEmpty()) return emptyList()
 
         val catalogById = (
             localLibraryTitles +
@@ -340,7 +342,7 @@ class AppleTVAppState {
                 resumeLabel = "Resume"
             )
         }
-        return resolved.ifEmpty { AppleTVCatalog.continueWatching }
+        return resolved
     }
 
     suspend fun loadLocalLibraryCache(context: Context) {
