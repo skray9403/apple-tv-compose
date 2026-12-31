@@ -83,14 +83,12 @@ fun HomeScreen(
     val heroItems = remember(
         appState.localLibraryTitles,
         appState.driveLibraryTitles,
-        appState.tmdbHeroTitles,
         appState.traktWatchlistTitles,
         appState.stremioCatalogShelves
     ) {
         (
-            appState.localLibraryTitles.take(3) +
-                appState.driveLibraryTitles.take(3) +
-                appState.tmdbHeroTitles.take(5) +
+            appState.localLibraryTitles.take(4) +
+                appState.driveLibraryTitles.take(4) +
                 appState.traktWatchlistTitles.take(3) +
                 appState.stremioCatalogShelves.flatMap { it.second }.take(3)
             ).distinctBy { it.id }.take(6)
@@ -445,57 +443,6 @@ fun HomeScreen(
                 }
             }
 
-            if (appState.tmdbTrendingTitles.isNotEmpty()) {
-                item(key = "tmdb_trending") {
-                    Spacer(Modifier.height(24.dp))
-                    ShelfHeader(title = "Trending Now", onClick = { onOpenSeeAll("Trending Now", appState.tmdbTrendingTitles, false) })
-                    Spacer(Modifier.height(12.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
-                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
-                    ) {
-                        items(appState.tmdbTrendingTitles, key = { "top_${it.id}" }) { item ->
-                            PosterCarouselCard(
-                                item = item,
-                                rankNumber = item.top10Rank,
-                                onClick = { onSelectTitle(item) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (appState.tmdbNewReleases.isNotEmpty()) {
-                item(key = "tmdb_new_releases") {
-                    Spacer(Modifier.height(24.dp))
-                    ShelfHeader(title = "New Releases", onClick = { onOpenSeeAll("New Releases", appState.tmdbNewReleases, false) })
-                    Spacer(Modifier.height(12.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
-                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
-                    ) {
-                        items(appState.tmdbNewReleases, key = { "new_${it.id}" }) { item ->
-                            PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
-                        }
-                    }
-                }
-            }
-
-            if (appState.tmdbTopMovies.isNotEmpty()) {
-                item(key = "tmdb_top_movies") {
-                    Spacer(Modifier.height(24.dp))
-                    ShelfHeader(title = "Popular Movies", onClick = { onOpenSeeAll("Popular Movies", appState.tmdbTopMovies, false) })
-                    Spacer(Modifier.height(12.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
-                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
-                    ) {
-                        items(appState.tmdbTopMovies, key = { "mov_${it.id}" }) { item ->
-                            PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
-                        }
-                    }
-                }
-            }
         }
 
         AppleTVHomeTopBar(
