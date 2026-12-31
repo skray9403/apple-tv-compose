@@ -707,7 +707,7 @@ fun PlayerHudScreen(
         val videoH by animateDpAsState(targetValue = baseH, animationSpec = layoutSpring, label = "vid_h")
         val videoX by animateDpAsState(targetValue = baseX, animationSpec = layoutSpring, label = "vid_x")
         val videoY by animateDpAsState(targetValue = baseY, animationSpec = layoutSpring, label = "vid_y")
-        val videoCorner by animateDpAsState(targetValue = baseCorner, animationSpec = layoutSpring, label = "vid_corner")
+        val videoCorner by animateDpAsState(targetValue = baseCorner, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f), label = "vid_corner")
 
         val minimizeThresholdPx = with(density) { 100.dp.toPx() }
         val maxMiniDragXNeg = with(density) { -(miniBaseX - 12.dp).coerceAtLeast(0.dp).toPx() }
@@ -764,7 +764,7 @@ fun PlayerHudScreen(
         // 2. SINGLE PERMANENT VIDEO VIEWPORT (NEVER unmounted or moved across branches!)
         val extraMiniX = if (isMinimized) miniOffsetX.roundToInt() else 0
         val extraMiniY = if (isMinimized) miniOffsetY.roundToInt() else 0
-        val videoShape = RoundedCornerShape(videoCorner)
+        val videoShape = RoundedCornerShape(videoCorner.coerceAtLeast(0.dp))
 
         Box(
             modifier = Modifier
@@ -774,8 +774,8 @@ fun PlayerHudScreen(
                         y = with(density) { videoY.roundToPx() } + extraMiniY
                     )
                 }
-                .width(videoW)
-                .height(videoH)
+                .width(videoW.coerceAtLeast(1.dp))
+                .height(videoH.coerceAtLeast(1.dp))
                 .then(
                     if (isMinimized) {
                         Modifier
