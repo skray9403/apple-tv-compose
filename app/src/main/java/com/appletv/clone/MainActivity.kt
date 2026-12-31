@@ -117,7 +117,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
         appState.showPasscodeDialog ||
         appState.activeOverlay != AppOverlay.None ||
         appState.routeStack.isNotEmpty() ||
-        appState.activeTab != NavTab.APPLE_TV
+        appState.activeTab != NavTab.HOME
 
     BackHandler(enabled = canGoBack) {
         when {
@@ -125,7 +125,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
             appState.activeOverlay == AppOverlay.Settings -> appState.closeSettingsOrPop()
             appState.activeOverlay != AppOverlay.None -> appState.activeOverlay = AppOverlay.None
             appState.routeStack.isNotEmpty() -> appState.popRoute()
-            appState.activeTab != NavTab.APPLE_TV -> appState.activeTab = NavTab.APPLE_TV
+            appState.activeTab != NavTab.HOME -> appState.activeTab = NavTab.HOME
         }
     }
 
