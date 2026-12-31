@@ -72,7 +72,11 @@ import com.appletv.clone.data.CinemetaRepository
 import com.appletv.clone.data.TmdbRepository
 import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
-import com.appletv.clone.ui.components.InlineTrailerPlayerDialog
+import android.widget.Toast
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.rememberCoroutineScope
+import com.appletv.clone.player.TrailerStreamResolver
+import kotlinx.coroutines.launch
 import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.components.ShelfHeader
 import com.appletv.clone.ui.components.SubPageTopBar
@@ -131,7 +135,33 @@ fun DetailScreen(
     }
     val resolvedTitle = appState.enrichedDetails[title.id] ?: title
     var activeCriticQuote by remember { mutableStateOf<CriticQuote?>(null) }
-    var activeInlineClip by remember { mutableStateOf<ExtraClip?>(null) }
+    val trailerScope = rememberCoroutineScope()
+    val detailContext = androidx.compose.ui.platform.LocalContext.current
+    var resolvingClipId by remember { mutableStateOf<String?>(null) }
+    fun launchNativeTrailer(clip: ExtraClip) {
+        val ytKey = clip.youtubeKey?.takeIf { it.isNotBlank() }
+        if (ytKey == null) {
+            onPlayEpisode(title, null)
+            return
+        }
+        if (resolvingClipId != null) return
+        resolvingClipId = clip.id
+        trailerScope.launch {
+            TrailerStreamResolver.resolve(ytKey)
+                .onSuccess { stream ->
+                    val trailerTitle = TrailerStreamResolver.buildTrailerMediaTitle(resolvedTitle, clip, stream)
+                    onPlayEpisode(trailerTitle, null)
+                }
+                .onFailure { err ->
+                    Toast.makeText(
+                        detailContext,
+                        "Unable to play trailer: ${err.message ?: "stream unavailable"}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            resolvingClipId = null
+        }
+    }
     val ratingsBundle = appState.titleRatingsCache[resolvedTitle.id]
 
     androidx.compose.runtime.LaunchedEffect(
@@ -576,7 +606,8 @@ fun DetailScreen(
                         items(playableTrailers, key = { it.id }) { clip ->
                             ExtraClipCard(
                                 clip = clip,
-                                onClick = { activeInlineClip = clip }
+                                isLoading = resolvingClipId == clip.id,
+                                onClick = { launchNativeTrailer(clip) }
                             )
                         }
                     }
@@ -593,7 +624,7 @@ fun DetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
                     ) {
                         items(title.bonusContent, key = { it.id }) { clip ->
-                            ExtraClipCard(clip = clip, onClick = { if (!clip.youtubeKey.isNullOrBlank()) activeInlineClip = clip else onPlayEpisode(title, null) })
+                            ExtraClipCard(clip = clip, isLoading = resolvingClipId == clip.id, onClick = { launchNativeTrailer(clip) })
                         }
                     }
                 }
@@ -811,13 +842,6 @@ fun DetailScreen(
         }
     }
 
-    activeInlineClip?.let { clip ->
-        InlineTrailerPlayerDialog(
-            clip = clip,
-            onDismiss = { activeInlineClip = null }
-        )
-    }
-
     activeCriticQuote?.let { quote ->
         ModalBottomSheet(
             onDismissRequest = { activeCriticQuote = null },
@@ -1013,6 +1037,7 @@ private fun EpisodeCardItem(
 @Composable
 private fun ExtraClipCard(
     clip: ExtraClip,
+    isLoading: Boolean = false,
     onClick: () -> Unit
 ) {
     Box(
@@ -1041,6 +1066,22 @@ private fun ExtraClipCard(
                     )
                 )
         )
+        if (isLoading) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f)),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)

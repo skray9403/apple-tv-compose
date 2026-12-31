@@ -111,6 +111,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.appletv.clone.R
@@ -352,7 +353,8 @@ fun PlayerHudScreen(
     var lastScrobbleAction by remember(title.id, episode?.id) { mutableStateOf("") }
 
     // Single persistent Media3 ExoPlayer with Jellyfin FFmpeg software audio decoding (EAC3/Atmos/AC3/DTS/TrueHD)
-    val exoPlayer = remember(mediaUriString, isDriveStream, resolvedDriveToken) {
+    val secondaryAudioUri = if (episode == null) title.secondaryAudioUri else null
+    val exoPlayer = remember(mediaUriString, secondaryAudioUri, isDriveStream, resolvedDriveToken) {
         if (!hasPlayableMedia) null
         else if (isDriveStream && resolvedDriveToken.isNullOrBlank()) null
         else {
@@ -366,11 +368,13 @@ fun PlayerHudScreen(
             val builder = ExoPlayer.Builder(context, renderersFactory)
                 .setAudioAttributes(audioAttributes, true)
                 .setHandleAudioBecomingNoisy(true)
+            var customMediaSourceFactory: DefaultMediaSourceFactory? = null
             if (isDriveStream) {
                 val httpFactory = DefaultHttpDataSource.Factory()
                     .setAllowCrossProtocolRedirects(true)
                     .setDefaultRequestProperties(mapOf("Authorization" to "Bearer ${resolvedDriveToken.orEmpty()}"))
-                builder.setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                customMediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
+                builder.setMediaSourceFactory(customMediaSourceFactory)
             } else if (
                 (mediaUriString.startsWith("https://", ignoreCase = true) || mediaUriString.startsWith("http://", ignoreCase = true)) &&
                 title.streamHeaders.isNotEmpty()
@@ -378,10 +382,18 @@ fun PlayerHudScreen(
                 val httpFactory = DefaultHttpDataSource.Factory()
                     .setAllowCrossProtocolRedirects(true)
                     .setDefaultRequestProperties(title.streamHeaders)
-                builder.setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                customMediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
+                builder.setMediaSourceFactory(customMediaSourceFactory)
             }
             builder.build().apply {
-                setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
+                if (!secondaryAudioUri.isNullOrBlank()) {
+                    val factory = customMediaSourceFactory ?: DefaultMediaSourceFactory(context)
+                    val videoSource = factory.createMediaSource(MediaItem.fromUri(Uri.parse(mediaUriString)))
+                    val audioSource = factory.createMediaSource(MediaItem.fromUri(Uri.parse(secondaryAudioUri)))
+                    setMediaSource(MergingMediaSource(true, videoSource, audioSource))
+                } else {
+                    setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
+                }
                 prepare()
                 playWhenReady = true
             }
@@ -424,6 +436,7 @@ fun PlayerHudScreen(
     }
 
     fun emitTraktScrobble(action: String, pos: Long, dur: Long) {
+        if (title.sourceType == "TRAILER") return
         if (!appState.hasTraktCredentials) return
         if (dur <= 0L || dur == C.TIME_UNSET) return
         if (action == lastScrobbleAction && action != "stop") return
@@ -526,7 +539,7 @@ fun PlayerHudScreen(
                 } else if (playbackState == Player.STATE_ENDED) {
                     val d = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: durationMs
                     if (d > 0L) {
-                        appState.recordPlaybackProgress(context, title.id, episode?.id, d, d)
+                        if (title.sourceType != "TRAILER") appState.recordPlaybackProgress(context, title.id, episode?.id, d, d)
                         if (didFinalExitFlush.compareAndSet(false, true)) {
                             emitTraktScrobble("stop", d, d)
                         }
@@ -545,7 +558,7 @@ fun PlayerHudScreen(
                     if (playing) {
                         emitTraktScrobble("start", pos, dur)
                     } else {
-                        appState.recordPlaybackProgress(context, title.id, episode?.id, pos, dur)
+                        if (title.sourceType != "TRAILER") appState.recordPlaybackProgress(context, title.id, episode?.id, pos, dur)
                         emitTraktScrobble("pause", pos, dur)
                     }
                 }
@@ -589,7 +602,7 @@ fun PlayerHudScreen(
             player.removeListener(listener)
             player.release()
             if (finalDur > 0L && didFinalExitFlush.compareAndSet(false, true)) {
-                appState.recordPlaybackProgress(context, title.id, episode?.id, finalPos, finalDur)
+                if (title.sourceType != "TRAILER") appState.recordPlaybackProgress(context, title.id, episode?.id, finalPos, finalDur)
                 emitTraktScrobble("stop", finalPos, finalDur)
             }
         }
@@ -623,7 +636,7 @@ fun PlayerHudScreen(
                     ticks++
                     if (ticks >= 20 && isPlaying) {
                         ticks = 0
-                        appState.recordPlaybackProgress(context, title.id, episode?.id, pos, d)
+                        if (title.sourceType != "TRAILER") appState.recordPlaybackProgress(context, title.id, episode?.id, pos, d)
                     }
                 }
             } else if (isPlaying && positionMs < durationMs) {

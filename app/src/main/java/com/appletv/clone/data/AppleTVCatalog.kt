@@ -88,7 +88,8 @@ data class MediaTitle(
     val fileName: String? = null,
     val sourceType: String = "LOCAL",
     val imdbId: String? = null,
-    val streamHeaders: Map<String, String> = emptyMap()
+    val streamHeaders: Map<String, String> = emptyMap(),
+    val secondaryAudioUri: String? = null
 )
 
 @Immutable

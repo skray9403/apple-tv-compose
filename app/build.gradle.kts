@@ -49,6 +49,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -62,6 +63,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -72,8 +74,10 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.coil.compose)
     implementation(libs.media3.exoplayer)
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation(libs.media3.ui)
     implementation(libs.media3.ffmpeg)
     implementation(libs.play.services.auth)
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")
     debugImplementation(libs.androidx.ui.tooling)
 }

@@ -708,7 +708,7 @@ private fun RenderRouteOrTab(
             title = route.title,
             clips = route.clips,
             onBack = onBack,
-            onPlayClip = { appState.activeOverlay = AppOverlay.Player(route.title, null) }
+            onPlayClip = { targetTitle -> appState.activeOverlay = AppOverlay.Player(targetTitle, null) }
         )
         is AppRoute.CastCrewList -> CastCrewListScreen(
             title = route.title,

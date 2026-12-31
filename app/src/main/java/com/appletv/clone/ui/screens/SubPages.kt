@@ -57,7 +57,11 @@ import com.appletv.clone.data.ExtraClip
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
-import com.appletv.clone.ui.components.InlineTrailerPlayerDialog
+import android.widget.Toast
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.rememberCoroutineScope
+import com.appletv.clone.player.TrailerStreamResolver
+import kotlinx.coroutines.launch
 import com.appletv.clone.ui.components.ContinueWatchingCard
 import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.components.ShelfHeader
@@ -161,25 +165,37 @@ fun TrailersListScreen(
     title: MediaTitle,
     clips: List<ExtraClip>,
     onBack: () -> Unit,
-    onPlayClip: () -> Unit
+    onPlayClip: (MediaTitle) -> Unit
 ) {
     val colors = LocalAppleTVColors.current
-    var activeInlineClip by remember { mutableStateOf<ExtraClip?>(null) }
-    activeInlineClip?.let { clip ->
-        InlineTrailerPlayerDialog(
-            clip = clip,
-            onDismiss = { activeInlineClip = null }
-        )
-    }
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var resolvingClipId by remember { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
         SubPageTopBar(title = heading, scrollFraction = 1f, showCast = false, showShare = false, onBack = onBack)
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(clips, key = { "clip_${it.id}" }) { clip ->
+                val isLoading = resolvingClipId == clip.id
                 val openClip = {
-                    if (!clip.youtubeKey.isNullOrBlank()) {
-                        activeInlineClip = clip
-                    } else {
-                        onPlayClip()
+                    val ytKey = clip.youtubeKey?.takeIf { it.isNotBlank() }
+                    if (ytKey == null) {
+                        onPlayClip(title)
+                    } else if (resolvingClipId == null) {
+                        resolvingClipId = clip.id
+                        scope.launch {
+                            TrailerStreamResolver.resolve(ytKey)
+                                .onSuccess { stream ->
+                                    onPlayClip(TrailerStreamResolver.buildTrailerMediaTitle(title, clip, stream))
+                                }
+                                .onFailure { err ->
+                                    Toast.makeText(
+                                        context,
+                                        "Unable to play trailer: ${err.message ?: "stream unavailable"}",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            resolvingClipId = null
+                        }
                     }
                 }
                 Row(
@@ -213,15 +229,23 @@ fun TrailersListScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .clickable { onPlayClip() },
+                            .clickable { openClip() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_sf_more_vert),
-                            contentDescription = "MORE",
-                            tint = colors.secondaryText,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = colors.primaryText,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sf_play_fill),
+                                contentDescription = "PLAY",
+                                tint = colors.secondaryText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
