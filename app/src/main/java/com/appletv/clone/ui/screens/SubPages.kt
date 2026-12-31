@@ -57,6 +57,7 @@ import com.appletv.clone.data.ExtraClip
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
+import com.appletv.clone.ui.components.InlineTrailerPlayerDialog
 import com.appletv.clone.ui.components.ContinueWatchingCard
 import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.components.ShelfHeader
@@ -163,19 +164,20 @@ fun TrailersListScreen(
     onPlayClip: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
-    val context = LocalContext.current
+    var activeInlineClip by remember { mutableStateOf<ExtraClip?>(null) }
+    activeInlineClip?.let { clip ->
+        InlineTrailerPlayerDialog(
+            clip = clip,
+            onDismiss = { activeInlineClip = null }
+        )
+    }
     Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
         SubPageTopBar(title = heading, scrollFraction = 1f, showCast = false, showShare = false, onBack = onBack)
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(clips, key = { "clip_${it.id}" }) { clip ->
                 val openClip = {
-                    val ytKey = clip.youtubeKey?.takeIf { it.isNotBlank() }
-                    if (ytKey != null) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytKey"))
-                            )
-                        }
+                    if (!clip.youtubeKey.isNullOrBlank()) {
+                        activeInlineClip = clip
                     } else {
                         onPlayClip()
                     }

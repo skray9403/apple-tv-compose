@@ -72,6 +72,7 @@ import com.appletv.clone.data.CinemetaRepository
 import com.appletv.clone.data.TmdbRepository
 import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
+import com.appletv.clone.ui.components.InlineTrailerPlayerDialog
 import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.components.ShelfHeader
 import com.appletv.clone.ui.components.SubPageTopBar
@@ -130,6 +131,7 @@ fun DetailScreen(
     }
     val resolvedTitle = appState.enrichedDetails[title.id] ?: title
     var activeCriticQuote by remember { mutableStateOf<CriticQuote?>(null) }
+    var activeInlineClip by remember { mutableStateOf<ExtraClip?>(null) }
     val ratingsBundle = appState.titleRatingsCache[resolvedTitle.id]
 
     androidx.compose.runtime.LaunchedEffect(
@@ -574,15 +576,7 @@ fun DetailScreen(
                         items(playableTrailers, key = { it.id }) { clip ->
                             ExtraClipCard(
                                 clip = clip,
-                                onClick = {
-                                    clip.youtubeKey?.takeIf { it.isNotBlank() }?.let { ytKey ->
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytKey"))
-                                            )
-                                        }
-                                    }
-                                }
+                                onClick = { activeInlineClip = clip }
                             )
                         }
                     }
@@ -599,7 +593,7 @@ fun DetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
                     ) {
                         items(title.bonusContent, key = { it.id }) { clip ->
-                            ExtraClipCard(clip = clip, onClick = { onPlayEpisode(title, null) })
+                            ExtraClipCard(clip = clip, onClick = { if (!clip.youtubeKey.isNullOrBlank()) activeInlineClip = clip else onPlayEpisode(title, null) })
                         }
                     }
                 }
@@ -815,6 +809,13 @@ fun DetailScreen(
                 }
             }
         }
+    }
+
+    activeInlineClip?.let { clip ->
+        InlineTrailerPlayerDialog(
+            clip = clip,
+            onDismiss = { activeInlineClip = null }
+        )
     }
 
     activeCriticQuote?.let { quote ->

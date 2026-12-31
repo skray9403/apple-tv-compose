@@ -121,7 +121,11 @@ import com.appletv.clone.data.GoogleDriveRepository
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.data.TraktRepository
 import com.appletv.clone.player.HdrHeadroomController
+import androidx.media3.common.Metadata
+import androidx.media3.extractor.metadata.id3.ChapterFrame
 import com.appletv.clone.player.RefreshRateMatcher
+import com.appletv.clone.player.SkipSegment
+import com.appletv.clone.player.SkipSegmentRepository
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
 import com.appletv.clone.ui.components.TechBadgeRow
 import com.appletv.clone.ui.motion.AppleTVMotion
@@ -298,6 +302,38 @@ fun PlayerHudScreen(
     var isPlaying by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
     var hudVisible by remember { mutableStateOf(true) }
+    var hudInteractionTick by remember { mutableIntStateOf(0) }
+    var skipSegments by remember(title.id, episode?.id) { mutableStateOf<List<SkipSegment>>(emptyList()) }
+    var upNextDismissed by remember(title.id, episode?.id) { mutableStateOf(false) }
+
+    val nextEpisode = remember(title.episodes, episode?.id) {
+        val cur = episode ?: return@remember null
+        val ordered = title.episodes.sortedWith(compareBy<EpisodeItem> { it.seasonNumber }.thenBy { it.episodeNumber })
+        val idx = ordered.indexOfFirst { it.id == cur.id }
+        if (idx >= 0 && idx + 1 < ordered.size) ordered[idx + 1] else null
+    }
+
+    // M3: Auto-hide HUD after 3.5s while playing (cancels when paused, minimized, or sheets/panels open)
+    LaunchedEffect(hudVisible, isPlaying, isMinimized, isInPip, activeTrackSheet, portraitTab, hudInteractionTick) {
+        if (hudVisible && isPlaying && !isMinimized && !isInPip &&
+            activeTrackSheet == TrackSheetMode.NONE && portraitTab == PortraitPanelTab.NONE
+        ) {
+            delay(3500L)
+            hudVisible = false
+        }
+    }
+
+    // M3: Fetch IntroDB skip segments for TV episodes
+    LaunchedEffect(title.imdbId, episode?.seasonNumber, episode?.episodeNumber) {
+        val remote = SkipSegmentRepository.fetchSkipSegments(
+            imdbId = title.imdbId,
+            season = episode?.seasonNumber,
+            episode = episode?.episodeNumber
+        )
+        if (remote.isNotEmpty()) {
+            skipSegments = (skipSegments + remote).distinctBy { "${it.label}_${it.startMs / 1000}" }
+        }
+    }
     val savedProgress = remember(title.id, episode?.id) {
         appState.getSavedProgress(title.id, episode?.id)
     }
@@ -495,6 +531,9 @@ fun PlayerHudScreen(
                             emitTraktScrobble("stop", d, d)
                         }
                     }
+                    if (appState.playNextEpisode && nextEpisode != null && !upNextDismissed) {
+                        appState.activeOverlay = com.appletv.clone.data.AppOverlay.Player(title, nextEpisode)
+                    }
                 }
             }
 
@@ -523,6 +562,22 @@ fun PlayerHudScreen(
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 val fps = player.videoFormat?.frameRate ?: 0f
                 if (fps > 0f) detectedVideoFps = fps
+            }
+
+            override fun onMetadata(metadata: Metadata) {
+                for (i in 0 until metadata.length()) {
+                    val entry = metadata.get(i)
+                    if (entry is ChapterFrame) {
+                        val seg = SkipSegmentRepository.parseChapterSkipSegment(
+                            chapterTitle = entry.chapterId,
+                            startMs = entry.startTimeMs.toLong(),
+                            endMs = entry.endTimeMs.toLong()
+                        )
+                        if (seg != null) {
+                            skipSegments = (skipSegments + seg).distinctBy { "${it.label}_${it.startMs / 1000}" }
+                        }
+                    }
+                }
             }
         }
         player.addListener(listener)
@@ -1626,6 +1681,169 @@ fun PlayerHudScreen(
                         .align(Alignment.BottomEnd)
                         .padding(end = 28.dp, bottom = 84.dp)
                 )
+            }
+        }
+
+        // 5. M3: APPLE TV "SKIP INTRO" PILL & "UP NEXT" 20s COUNTDOWN CARD
+        if (!isInPip && !isMinimized && dragFraction < 0.08f) {
+            val activeSkip = skipSegments.firstOrNull { positionMs in it.startMs until it.endMs }
+            val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
+            val showUpNext = appState.playNextEpisode &&
+                nextEpisode != null &&
+                !upNextDismissed &&
+                durationMs > 60_000L &&
+                remainingMs in 1_000L..20_000L
+
+            val bottomPad = when {
+                isLandscape && hudVisible -> 104.dp
+                isLandscape -> 28.dp
+                hudVisible -> 178.dp
+                else -> 36.dp
+            }
+
+            AnimatedVisibility(
+                visible = activeSkip != null && !showUpNext,
+                enter = fadeIn(AppleTVMotion.quickTween()),
+                exit = fadeOut(AppleTVMotion.quickTween()),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = if (isLandscape) 28.dp else 18.dp, bottom = bottomPad)
+            ) {
+                activeSkip?.let { seg ->
+                    Row(
+                        modifier = Modifier
+                            .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                            .clip(AppleTVRadii.Pill)
+                            .background(Color(0xFF1C1C1E).copy(alpha = 0.86f))
+                            .border(0.9.dp, Color.White.copy(alpha = 0.32f), AppleTVRadii.Pill)
+                            .clickable {
+                                exoPlayer?.seekTo(seg.endMs)
+                                positionMs = seg.endMs
+                                hudInteractionTick++
+                            }
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_player_forward),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = seg.label,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showUpNext,
+                enter = fadeIn(AppleTVMotion.quickTween()),
+                exit = fadeOut(AppleTVMotion.quickTween()),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = if (isLandscape) 28.dp else 16.dp, bottom = bottomPad)
+            ) {
+                nextEpisode?.let { nxt ->
+                    val secsLeft = ((remainingMs + 999L) / 1000L).coerceIn(1L, 20L)
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 286.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF1C1C1E).copy(alpha = 0.92f))
+                            .border(0.9.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(16.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CinematicArtworkCanvas(
+                                primary = title.artPrimary,
+                                secondary = title.artSecondary,
+                                highlight = title.artHighlight,
+                                modifier = Modifier
+                                    .width(84.dp)
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(8.dp)),
+                                imageUrl = nxt.stillUrl ?: title.backdropUrl ?: title.posterUrl
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "UP NEXT · S${nxt.seasonNumber} E${nxt.episodeNumber}",
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = nxt.title,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Playing in ${secsLeft}s",
+                                    color = Color(0xFF64D2FF),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                                    .clip(AppleTVRadii.Pill)
+                                    .background(Color.White)
+                                    .clickable {
+                                        appState.activeOverlay = com.appletv.clone.data.AppOverlay.Player(title, nxt)
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_sf_play_fill),
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "Play Now",
+                                    color = Color.Black,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(AppleTVRadii.Pill)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .clickable { upNextDismissed = true }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Dismiss",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
