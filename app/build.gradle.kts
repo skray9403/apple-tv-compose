@@ -78,6 +78,6 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.ffmpeg)
     implementation(libs.play.services.auth)
-    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
     debugImplementation(libs.androidx.ui.tooling)
 }
