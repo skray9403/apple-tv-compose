@@ -283,13 +283,14 @@ fun HomeScreen(
                     }
                     Spacer(Modifier.height(26.dp))
                 }
-                ShelfHeader(title = "Continue Watching on Apple TV", onClick = { onOpenSeeAll("Continue Watching on Apple TV", AppleTVCatalog.continueWatching, true) })
+                val continueItems = appState.dynamicContinueWatchingTitles()
+                ShelfHeader(title = "Continue Watching on Apple TV", onClick = { onOpenSeeAll("Continue Watching on Apple TV", continueItems, true) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
                 ) {
-                    items(AppleTVCatalog.continueWatching, key = { it.id }) { item ->
+                    items(continueItems, key = { "cw_${it.id}" }) { item ->
                         ContinueWatchingCard(item = item, onClick = { onSelectTitle(item) })
                     }
                 }

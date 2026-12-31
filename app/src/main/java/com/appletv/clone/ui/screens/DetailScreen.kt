@@ -38,7 +38,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -138,7 +141,17 @@ fun DetailScreen(
     val seasonEpisodes = remember(resolvedTitle.id, resolvedTitle.episodes.size, selectedSeason) {
         resolvedTitle.episodes.filter { it.seasonNumber == selectedSeason }
     }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val inWatchlist = appState.isInWatchlist(title.id)
+    val isWatched = appState.isTitleWatched(title.id)
+    val liveProgress = appState.getSavedProgress(title.id, seasonEpisodes.firstOrNull()?.id)
+    val displayResumeProgress = if (liveProgress != null && !liveProgress.completed && liveProgress.positionMs > 10_000L && liveProgress.progressFraction < 0.92f) {
+        liveProgress.progressFraction
+    } else title.resumeProgress
+    val displayResumeRemaining = if (liveProgress != null && !liveProgress.completed && liveProgress.positionMs > 10_000L && liveProgress.progressFraction < 0.92f) {
+        liveProgress.remainingLabel
+    } else title.resumeRemaining
 
     Box(
         modifier = Modifier
@@ -247,7 +260,7 @@ fun DetailScreen(
                                     tint = Color.Black,
                                     modifier = Modifier.size(20.dp)
                                 )
-                                if (title.resumeProgress > 0f && title.resumeRemaining != null) {
+                                if (displayResumeProgress > 0f && displayResumeRemaining != null) {
                                     Box(
                                         modifier = Modifier
                                             .width(54.dp)
@@ -257,14 +270,14 @@ fun DetailScreen(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxWidth(title.resumeProgress)
+                                                .fillMaxWidth(displayResumeProgress)
                                                 .height(6.dp)
                                                 .clip(AppleTVRadii.Pill)
                                                 .background(Color.Black)
                                         )
                                     }
                                     Text(
-                                        text = title.resumeRemaining,
+                                        text = displayResumeRemaining,
                                         color = Color.Black,
                                         style = MaterialTheme.typography.labelLarge
                                     )
@@ -290,6 +303,26 @@ fun DetailScreen(
                                     contentDescription = "Watchlist",
                                     tint = Color.White,
                                     modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                                    .clip(CircleShape)
+                                    .background(if (isWatched) Color(0xFF30D158) else colors.scrimControlBg)
+                                    .clickable {
+                                        scope.launch {
+                                            appState.toggleTitleWatched(context, resolvedTitle, seasonEpisodes.firstOrNull())
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.badge_common_sense_check_mark),
+                                    contentDescription = if (isWatched) "Watched" else "Mark Watched",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }

@@ -14,6 +14,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -252,6 +255,124 @@ object TraktRepository {
             }
 
             resolved.distinctBy { it.tmdbId?.let { id -> "${it.tmdbMediaType}:$id" } ?: it.id }
+        }
+    }
+
+    private val scrobbleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun scrobbleAsync(
+        context: Context,
+        action: String,
+        title: MediaTitle,
+        episode: EpisodeItem?,
+        progressPercent: Float
+    ) {
+        val appCtx = context.applicationContext
+        scrobbleScope.launch {
+            scrobble(appCtx, action, title, episode, progressPercent)
+        }
+    }
+
+    suspend fun scrobble(
+        context: Context,
+        action: String,
+        title: MediaTitle,
+        episode: EpisodeItem?,
+        progressPercent: Float
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clientId = BackendPreferences.loadTraktClientId(context)
+            if (clientId.isBlank()) return@runCatching
+            val token = resolveValidAccessToken(context).getOrNull() ?: return@runCatching
+            val payload = buildScrobblePayload(title, episode, progressPercent) ?: return@runCatching
+            val endpoint = when (action.lowercase()) {
+                "start" -> "$API_BASE/scrobble/start"
+                "pause" -> "$API_BASE/scrobble/pause"
+                else -> "$API_BASE/scrobble/stop"
+            }
+            val (code, _) = postAuthedJson(endpoint, clientId, token, payload.toString())
+            if (code !in 200..299 && code != 409) error("Trakt scrobble HTTP $code")
+        }
+    }
+
+    suspend fun markWatched(
+        context: Context,
+        title: MediaTitle,
+        episode: EpisodeItem? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clientId = BackendPreferences.loadTraktClientId(context)
+            if (clientId.isBlank()) return@runCatching
+            val token = resolveValidAccessToken(context).getOrNull() ?: return@runCatching
+            val ids = JSONObject().apply {
+                title.tmdbId?.let { put("tmdb", it) }
+                title.imdbId?.takeIf { it.isNotBlank() }?.let { put("imdb", it) }
+            }
+            if (ids.length() == 0) return@runCatching
+            val isTv = title.tmdbMediaType == "tv" || !title.category.equals("Movie", ignoreCase = true)
+            val body = JSONObject().apply {
+                if (isTv && episode != null) {
+                    val epObj = JSONObject().put("number", episode.episodeNumber)
+                    val seasonObj = JSONObject()
+                        .put("number", episode.seasonNumber)
+                        .put("episodes", JSONArray().put(epObj))
+                    val showObj = JSONObject()
+                        .put("ids", ids)
+                        .put("seasons", JSONArray().put(seasonObj))
+                    put("shows", JSONArray().put(showObj))
+                } else if (isTv) {
+                    put("shows", JSONArray().put(JSONObject().put("ids", ids)))
+                } else {
+                    put("movies", JSONArray().put(JSONObject().put("ids", ids)))
+                }
+            }
+            val (code, _) = postAuthedJson("$API_BASE/sync/history", clientId, token, body.toString())
+            if (code !in 200..299) error("Trakt sync/history HTTP $code")
+        }
+    }
+
+    private fun buildScrobblePayload(title: MediaTitle, episode: EpisodeItem?, progressPercent: Float): JSONObject? {
+        val ids = JSONObject().apply {
+            title.tmdbId?.let { put("tmdb", it) }
+            title.imdbId?.takeIf { it.isNotBlank() }?.let { put("imdb", it) }
+        }
+        if (ids.length() == 0) return null
+        val pct = progressPercent.coerceIn(0f, 100f).toDouble()
+        val isTv = title.tmdbMediaType == "tv" || !title.category.equals("Movie", ignoreCase = true)
+        return JSONObject().apply {
+            put("progress", pct)
+            if (isTv) {
+                put("show", JSONObject().put("ids", ids))
+                put("episode", JSONObject()
+                    .put("season", episode?.seasonNumber ?: 1)
+                    .put("number", episode?.episodeNumber ?: 1)
+                )
+            } else {
+                put("movie", JSONObject().put("ids", ids))
+            }
+        }
+    }
+
+    private fun postAuthedJson(urlStr: String, clientId: String, accessToken: String, jsonBody: String): Pair<Int, String> {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8_000
+            readTimeout = 10_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("trakt-api-version", "2")
+            setRequestProperty("trakt-api-key", clientId)
+            setRequestProperty("Authorization", "Bearer $accessToken")
+        }
+        return try {
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+            val text = if (stream != null) BufferedReader(InputStreamReader(stream)).use { it.readText() } else ""
+            code to text
+        } finally {
+            conn.disconnect()
         }
     }
 

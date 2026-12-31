@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
                 appState.loadLocalLibraryCache(this@MainActivity)
                 appState.loadDriveLibraryCache(this@MainActivity)
                 appState.loadPluginCaches(this@MainActivity)
+                appState.loadPlaybackStore(this@MainActivity)
                 appState.refreshStremioCatalogs()
                 appState.syncBackend(this@MainActivity)
             }

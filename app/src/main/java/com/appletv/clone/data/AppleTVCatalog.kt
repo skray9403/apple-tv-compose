@@ -241,6 +241,108 @@ class AppleTVAppState {
     var stremioStatusMessage by mutableStateOf("No plugins installed")
     var isSyncingStremio by mutableStateOf(false)
 
+    // Phase 4: Persistent Resume Progress, Dynamic Continue Watching & Watched State
+    val playbackProgressMap = mutableStateMapOf<String, PlaybackProgressEntry>()
+    val watchedTitleIds = mutableStateListOf<String>()
+    private var playbackStoreLoaded = false
+
+    suspend fun loadPlaybackStore(context: Context) {
+        if (playbackStoreLoaded) return
+        playbackStoreLoaded = true
+        val snap = PlaybackProgressStore.load(context)
+        snap.entries.forEach { (k, v) -> playbackProgressMap[k] = v }
+        snap.watchedTitleIds.forEach { id -> if (!watchedTitleIds.contains(id)) watchedTitleIds.add(id) }
+    }
+
+    fun getSavedProgress(titleId: String, episodeId: String? = null): PlaybackProgressEntry? {
+        val exact = playbackProgressMap[PlaybackProgressStore.canonicalKey(titleId, episodeId)]
+        if (exact != null) return exact
+        return playbackProgressMap.values
+            .filter { it.titleId == titleId }
+            .maxByOrNull { it.updatedAtMs }
+    }
+
+    fun recordPlaybackProgress(
+        context: Context,
+        titleId: String,
+        episodeId: String?,
+        positionMs: Long,
+        durationMs: Long
+    ) {
+        if (durationMs <= 0L) return
+        val clampedPos = positionMs.coerceIn(0L, durationMs)
+        val frac = (clampedPos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        val completed = frac >= 0.92f
+        val key = PlaybackProgressStore.canonicalKey(titleId, episodeId)
+        val entry = PlaybackProgressEntry(
+            titleId = titleId,
+            episodeId = episodeId,
+            positionMs = clampedPos,
+            durationMs = durationMs,
+            updatedAtMs = System.currentTimeMillis(),
+            completed = completed
+        )
+        playbackProgressMap[key] = entry
+        if (completed && !watchedTitleIds.contains(titleId)) {
+            watchedTitleIds.add(titleId)
+        }
+        PlaybackProgressStore.saveAsync(context, playbackProgressMap.toMap(), watchedTitleIds.toSet())
+    }
+
+    fun isTitleWatched(titleId: String): Boolean = watchedTitleIds.contains(titleId)
+
+    suspend fun toggleTitleWatched(context: Context, title: MediaTitle, episode: EpisodeItem? = null) {
+        val nowWatched = if (watchedTitleIds.contains(title.id)) {
+            watchedTitleIds.remove(title.id)
+            false
+        } else {
+            watchedTitleIds.add(title.id)
+            // Mark any active resume entry completed so Continue Watching clears it
+            playbackProgressMap.values
+                .filter { it.titleId == title.id && !it.completed }
+                .forEach { e ->
+                    playbackProgressMap[PlaybackProgressStore.canonicalKey(e.titleId, e.episodeId)] =
+                        e.copy(completed = true, updatedAtMs = System.currentTimeMillis())
+                }
+            true
+        }
+        PlaybackProgressStore.saveAsync(context, playbackProgressMap.toMap(), watchedTitleIds.toSet())
+        if (nowWatched && hasTraktCredentials) {
+            TraktRepository.markWatched(context, title, episode)
+        }
+    }
+
+    fun dynamicContinueWatchingTitles(): List<MediaTitle> {
+        val activeEntries = playbackProgressMap.values
+            .filter { !it.completed && it.positionMs > 10_000L && it.durationMs > 0L && it.progressFraction < 0.92f }
+            .sortedByDescending { it.updatedAtMs }
+            .distinctBy { it.titleId }
+        if (activeEntries.isEmpty()) return AppleTVCatalog.continueWatching
+
+        val catalogById = (
+            localLibraryTitles +
+                driveLibraryTitles +
+                tmdbHeroTitles +
+                tmdbTrendingTitles +
+                tmdbNewReleases +
+                tmdbTopMovies +
+                letterboxdDiaryTitles +
+                letterboxdImportedTitles +
+                traktWatchlistTitles +
+                stremioCatalogShelves.flatMap { it.second } +
+                AppleTVCatalog.allTitles
+            ).associateBy { it.id }
+
+        val resolved = activeEntries.mapNotNull { entry ->
+            catalogById[entry.titleId]?.copy(
+                resumeProgress = entry.progressFraction,
+                resumeRemaining = entry.remainingLabel,
+                resumeLabel = "Resume"
+            )
+        }
+        return resolved.ifEmpty { AppleTVCatalog.continueWatching }
+    }
+
     suspend fun loadLocalLibraryCache(context: Context) {
         val cached = LibraryCache.load(context)
         if (cached.isNotEmpty()) {
