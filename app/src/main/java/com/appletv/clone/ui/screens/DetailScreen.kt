@@ -62,6 +62,7 @@ import com.appletv.clone.data.ExtraClip
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.data.StremioAddonRepository
 import com.appletv.clone.data.StremioStreamItem
+import com.appletv.clone.data.CinemetaRepository
 import com.appletv.clone.data.TmdbRepository
 import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
