@@ -91,7 +91,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val appState = remember { AppleTVAppState() }
+            val appState = remember { AppleTVAppState().apply { loadBackendPrefs(this@MainActivity) } }
+            LaunchedEffect(Unit) {
+                appState.syncBackend(this@MainActivity)
+            }
             val zoomRegistry = remember { ZoomBoundsRegistry() }
             CompositionLocalProvider(LocalZoomBoundsRegistry provides zoomRegistry) {
                 AppleTVTheme(appearanceMode = appState.appearanceMode) {
@@ -744,6 +747,7 @@ private fun RenderRouteOrTab(
                 onOpenSettings = { appState.openSettings() }
             )
             NavTab.SEARCH -> SearchScreen(
+                appState = appState,
                 onSelectTitle = { appState.pushRoute(AppRoute.ShowDetail(it)) },
                 onOpenCategory = { catTitle, hero, list ->
                     appState.pushRoute(AppRoute.SearchCategory(catTitle, hero, list))

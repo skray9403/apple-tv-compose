@@ -2,10 +2,13 @@ package com.appletv.clone.data
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import com.appletv.clone.BuildConfig
 import com.appletv.clone.ui.theme.AppearanceMode
 
 @Immutable
@@ -13,7 +16,8 @@ data class CastMember(
     val id: String,
     val name: String,
     val role: String,
-    val accentColor: Color
+    val accentColor: Color,
+    val profileUrl: String? = null
 )
 
 @Immutable
@@ -27,7 +31,8 @@ data class EpisodeItem(
     val progress: Float = 0f,
     val releaseDate: String = "26 Mar 2025",
     val accentTop: Color,
-    val accentBottom: Color
+    val accentBottom: Color,
+    val stillUrl: String? = null
 )
 
 @Immutable
@@ -37,7 +42,8 @@ data class ExtraClip(
     val durationLabel: String,
     val isBonus: Boolean,
     val accentTop: Color,
-    val accentBottom: Color
+    val accentBottom: Color,
+    val youtubeKey: String? = null
 )
 
 @Immutable
@@ -69,7 +75,13 @@ data class MediaTitle(
     val trailers: List<ExtraClip> = emptyList(),
     val bonusContent: List<ExtraClip> = emptyList(),
     val castAndCrew: List<CastMember> = AppleTVCatalog.defaultCast,
-    val top10Rank: Int? = null
+    val top10Rank: Int? = null,
+    val tmdbId: Int? = null,
+    val tmdbMediaType: String? = null,
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val letterboxdRating: String? = null,
+    val letterboxdWatchedDate: String? = null
 )
 
 @Immutable
@@ -132,7 +144,8 @@ enum class SettingsRoute(val title: String) {
     DL_WIFI("Wi-Fi Downloads"),
     DL_LANGUAGES("Languages"),
     PRIVACY("Apple TV App & Privacy"),
-    DIAGNOSTICS("About Diagnostics & Privacy")
+    DIAGNOSTICS("About Diagnostics & Privacy"),
+    DATA_SOURCES("TMDB & Letterboxd")
 }
 
 sealed interface AppOverlay {
@@ -185,6 +198,87 @@ class AppleTVAppState {
         "Original Audio Language",
         "Device Language: English (India)"
     )
+
+    // Live TMDB + Letterboxd RSS backend state
+    var tmdbApiKeyOverride by mutableStateOf("")
+    var letterboxdUsername by mutableStateOf("")
+    var isSyncingBackend by mutableStateOf(false)
+    var tmdbStatusMessage by mutableStateOf("Bundled offline catalog")
+    var letterboxdStatusMessage by mutableStateOf("Not connected")
+    var tmdbHeroTitles by mutableStateOf<List<MediaTitle>>(emptyList())
+    var tmdbTrendingTitles by mutableStateOf<List<MediaTitle>>(emptyList())
+    var tmdbNewReleases by mutableStateOf<List<MediaTitle>>(emptyList())
+    var tmdbTopMovies by mutableStateOf<List<MediaTitle>>(emptyList())
+    var letterboxdDiaryTitles by mutableStateOf<List<MediaTitle>>(emptyList())
+    val enrichedDetails = mutableStateMapOf<String, MediaTitle>()
+
+    val hasBuildConfigTmdbKey: Boolean
+        get() = BuildConfig.TMDB_API_KEY.isNotBlank()
+
+    val effectiveTmdbKey: String
+        get() = tmdbApiKeyOverride.trim().ifBlank { BuildConfig.TMDB_API_KEY.trim() }
+
+    val backendSummaryLabel: String
+        get() = when {
+            effectiveTmdbKey.isNotBlank() && letterboxdUsername.isNotBlank() -> "TMDB + Letterboxd"
+            effectiveTmdbKey.isNotBlank() -> "TMDB Live"
+            letterboxdUsername.isNotBlank() -> "Letterboxd RSS"
+            else -> "Offline Catalog"
+        }
+
+    fun loadBackendPrefs(context: Context) {
+        tmdbApiKeyOverride = BackendPreferences.loadTmdbKey(context)
+        letterboxdUsername = BackendPreferences.loadLetterboxdUsername(context)
+    }
+
+    suspend fun syncBackend(context: Context) {
+        if (isSyncingBackend) return
+        isSyncingBackend = true
+        try {
+            val key = effectiveTmdbKey
+            if (key.isNotBlank()) {
+                tmdbStatusMessage = "Syncing TMDB..."
+                TmdbRepository.fetchAppleTvCatalog(key).fold(
+                    onSuccess = { bundle ->
+                        tmdbHeroTitles = bundle.heroTitles
+                        tmdbTrendingTitles = bundle.trendingTitles
+                        tmdbNewReleases = bundle.newReleases
+                        tmdbTopMovies = bundle.topMovies
+                        val count = bundle.heroTitles.size + bundle.trendingTitles.size + bundle.newReleases.size
+                        tmdbStatusMessage = "Connected ($count live titles)"
+                    },
+                    onFailure = { err ->
+                        tmdbStatusMessage = "TMDB error: ${err.message ?: "check key"}"
+                    }
+                )
+            } else {
+                tmdbHeroTitles = emptyList()
+                tmdbTrendingTitles = emptyList()
+                tmdbNewReleases = emptyList()
+                tmdbTopMovies = emptyList()
+                tmdbStatusMessage = "No TMDB key set (using bundled catalog)"
+            }
+
+            val lbUser = letterboxdUsername.trim()
+            if (lbUser.isNotBlank()) {
+                letterboxdStatusMessage = "Syncing @$lbUser..."
+                LetterboxdRepository.fetchPublicDiary(lbUser).fold(
+                    onSuccess = { diary ->
+                        letterboxdDiaryTitles = diary
+                        letterboxdStatusMessage = "Connected @$lbUser (${diary.size} diary films)"
+                    },
+                    onFailure = { err ->
+                        letterboxdStatusMessage = "Letterboxd error: ${err.message ?: "check username"}"
+                    }
+                )
+            } else {
+                letterboxdDiaryTitles = emptyList()
+                letterboxdStatusMessage = "Not connected"
+            }
+        } finally {
+            isSyncingBackend = false
+        }
+    }
 
     val currentRoute: AppRoute?
         get() = routeStack.lastOrNull()

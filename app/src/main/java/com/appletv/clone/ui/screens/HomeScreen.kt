@@ -74,7 +74,10 @@ fun HomeScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 460
         }
     }
-    val heroItems = AppleTVCatalog.heroTitles
+    val heroItems = appState.tmdbHeroTitles.ifEmpty { AppleTVCatalog.heroTitles }
+    val top10Items = appState.tmdbTrendingTitles.ifEmpty { AppleTVCatalog.top10 }
+    val newReleaseItems = appState.tmdbNewReleases.ifEmpty { AppleTVCatalog.newReleases }
+    val forYouItems = appState.tmdbTopMovies.ifEmpty { AppleTVCatalog.forYou }
     val pagerState = rememberPagerState(pageCount = { heroItems.size })
 
     Box(
@@ -108,7 +111,8 @@ fun HomeScreen(
                                 primary = hero.artPrimary,
                                 secondary = hero.artSecondary,
                                 highlight = hero.artHighlight,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                imageUrl = hero.backdropUrl ?: hero.posterUrl
                             )
                             Box(
                                 modifier = Modifier
@@ -252,13 +256,27 @@ fun HomeScreen(
 
             item(key = "top_10") {
                 Spacer(Modifier.height(26.dp))
-                ShelfHeader(title = "Top 10 on Apple TV", onClick = { onOpenSeeAll("Top 10 on Apple TV", AppleTVCatalog.top10, false) })
+                if (appState.letterboxdDiaryTitles.isNotEmpty()) {
+                    val lbHeading = "Letterboxd Diary · @${appState.letterboxdUsername}"
+                    ShelfHeader(title = lbHeading, onClick = { onOpenSeeAll(lbHeading, appState.letterboxdDiaryTitles, false) })
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                    ) {
+                        items(appState.letterboxdDiaryTitles, key = { "lb_${it.id}" }) { item ->
+                            PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+                        }
+                    }
+                    Spacer(Modifier.height(26.dp))
+                }
+                ShelfHeader(title = "Top 10 on Apple TV", onClick = { onOpenSeeAll("Top 10 on Apple TV", top10Items, false) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
                 ) {
-                    items(AppleTVCatalog.top10, key = { "top_${it.id}" }) { item ->
+                    items(top10Items, key = { "top_${it.id}" }) { item ->
                         PosterCarouselCard(
                             item = item,
                             rankNumber = item.top10Rank,
@@ -270,13 +288,13 @@ fun HomeScreen(
 
             item(key = "new_releases") {
                 Spacer(Modifier.height(26.dp))
-                ShelfHeader(title = "New Releases", onClick = { onOpenSeeAll("New Releases", AppleTVCatalog.newReleases, false) })
+                ShelfHeader(title = "New Releases", onClick = { onOpenSeeAll("New Releases", newReleaseItems, false) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
                 ) {
-                    items(AppleTVCatalog.newReleases, key = { "new_${it.id}" }) { item ->
+                    items(newReleaseItems, key = { "new_${it.id}" }) { item ->
                         PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
                     }
                 }
@@ -297,14 +315,14 @@ fun HomeScreen(
                 ShelfHeader(
                     title = "For You",
                     subtitle = "Explore movies and shows we think you will love.",
-                    onClick = { onOpenSeeAll("For You", AppleTVCatalog.forYou, false) }
+                    onClick = { onOpenSeeAll("For You", forYouItems, false) }
                 )
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
                 ) {
-                    items(AppleTVCatalog.forYou, key = { "fy_${it.id}" }) { item ->
+                    items(forYouItems, key = { "fy_${it.id}" }) { item ->
                         PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
                     }
                 }

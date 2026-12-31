@@ -27,6 +27,8 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Build Debug APK
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: gradle assembleDebug --stacktrace
 
       - name: Publish Debug APK to GitHub Release

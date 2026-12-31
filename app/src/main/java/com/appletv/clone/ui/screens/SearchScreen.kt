@@ -56,8 +56,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.appletv.clone.R
+import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.data.TmdbRepository
+import kotlinx.coroutines.delay
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
 import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.motion.AppleTVMotion
@@ -72,6 +75,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SearchScreen(
+    appState: AppleTVAppState,
     onSelectTitle: (MediaTitle) -> Unit,
     onOpenCategory: (String, MediaTitle, List<MediaTitle>) -> Unit = { _, _, _ -> },
     onOpenSettings: () -> Unit
@@ -86,12 +90,34 @@ fun SearchScreen(
     val searchBackProgress = remember { Animatable(0f) }
     var searchBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
 
-    val filtered = remember(query) {
-        if (query.isBlank()) AppleTVCatalog.allTitles
-        else AppleTVCatalog.allTitles.filter {
-            it.title.contains(query, ignoreCase = true) ||
-                it.genre.contains(query, ignoreCase = true) ||
-                it.category.contains(query, ignoreCase = true)
+    var remoteResults by remember { mutableStateOf<List<MediaTitle>>(emptyList()) }
+    LaunchedEffect(query, appState.effectiveTmdbKey) {
+        val key = appState.effectiveTmdbKey
+        val trimmed = query.trim()
+        if (key.isBlank() || trimmed.length < 2) {
+            remoteResults = emptyList()
+            return@LaunchedEffect
+        }
+        delay(350)
+        TmdbRepository.searchMulti(key, trimmed).onSuccess { hits ->
+            remoteResults = hits
+        }
+    }
+
+    val catalogPool = remember(appState.tmdbTrendingTitles, appState.tmdbNewReleases, appState.letterboxdDiaryTitles) {
+        (appState.tmdbTrendingTitles + appState.tmdbNewReleases + appState.letterboxdDiaryTitles + AppleTVCatalog.allTitles)
+            .distinctBy { it.id }
+    }
+
+    val filtered = remember(query, remoteResults, catalogPool) {
+        if (query.isBlank()) catalogPool
+        else {
+            val local = catalogPool.filter {
+                it.title.contains(query, ignoreCase = true) ||
+                    it.genre.contains(query, ignoreCase = true) ||
+                    it.category.contains(query, ignoreCase = true)
+            }
+            (remoteResults + local).distinctBy { it.title.lowercase() + "_" + it.year }
         }
     }
 

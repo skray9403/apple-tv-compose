@@ -237,6 +237,7 @@ fun SettingsScreen(
                         body = "Apple would like your help to improve the quality and performance of the Apple TV app. Analytics data may include hardware specifications, performance telemetry, and app usage statistics, none of which identifies you personally.",
                         onBack = { closeSubPageAnimated() }
                     )
+                    SettingsRoute.DATA_SOURCES -> DataSourcesSubPage(appState) { closeSubPageAnimated() }
                 }
             }
         }
@@ -344,6 +345,12 @@ private fun SettingsRootList(
                             title = "Use Play History",
                             checked = appState.usePlayHistory,
                             onCheckedChange = { appState.usePlayHistory = it }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            title = "TMDB & Letterboxd",
+                            value = appState.backendSummaryLabel,
+                            onClick = { onNavigate(SettingsRoute.DATA_SOURCES) }
                         )
                     }
                     Text(

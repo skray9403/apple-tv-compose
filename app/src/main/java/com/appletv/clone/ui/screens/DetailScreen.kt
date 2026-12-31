@@ -53,6 +53,7 @@ import com.appletv.clone.data.CastMember
 import com.appletv.clone.data.EpisodeItem
 import com.appletv.clone.data.ExtraClip
 import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.data.TmdbRepository
 import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
 import com.appletv.clone.ui.components.PosterCarouselCard
@@ -96,13 +97,23 @@ fun DetailScreen(
         onTopBarScrollFractionChanged(topBarScrollFraction)
     }
 
-    var selectedSeason by remember(title.id) { mutableIntStateOf(1) }
+    androidx.compose.runtime.LaunchedEffect(title.id, appState.effectiveTmdbKey) {
+        val key = appState.effectiveTmdbKey
+        if (title.tmdbId != null && key.isNotBlank() && !appState.enrichedDetails.containsKey(title.id)) {
+            TmdbRepository.fetchTitleDetails(key, title).onSuccess { enriched ->
+                appState.enrichedDetails[title.id] = enriched
+            }
+        }
+    }
+    val resolvedTitle = appState.enrichedDetails[title.id] ?: title
+
+    var selectedSeason by remember(resolvedTitle.id) { mutableIntStateOf(1) }
     var showSeasonMenu by remember { mutableStateOf(false) }
     var showMoreSynopsisSheet by remember { mutableStateOf(false) }
     var activeEpisodeForSheet by remember { mutableStateOf<EpisodeItem?>(null) }
 
-    val seasonEpisodes = remember(title.id, selectedSeason) {
-        title.episodes.filter { it.seasonNumber == selectedSeason }
+    val seasonEpisodes = remember(resolvedTitle.id, resolvedTitle.episodes.size, selectedSeason) {
+        resolvedTitle.episodes.filter { it.seasonNumber == selectedSeason }
     }
     val inWatchlist = appState.isInWatchlist(title.id)
 
@@ -123,10 +134,11 @@ fun DetailScreen(
                         .height(645.dp)
                 ) {
                     CinematicArtworkCanvas(
-                        primary = title.artPrimary,
-                        secondary = title.artSecondary,
-                        highlight = title.artHighlight,
-                        modifier = Modifier.fillMaxSize()
+                        primary = resolvedTitle.artPrimary,
+                        secondary = resolvedTitle.artSecondary,
+                        highlight = resolvedTitle.artHighlight,
+                        modifier = Modifier.fillMaxSize(),
+                        imageUrl = resolvedTitle.backdropUrl ?: resolvedTitle.posterUrl
                     )
                     Box(
                         modifier = Modifier
@@ -173,7 +185,7 @@ fun DetailScreen(
                         ) {
                             AppleTvCircleBadge()
                             Text(
-                                text = "${title.category} · ${title.genre}",
+                                text = "${title.category} · ${resolvedTitle.genre}",
                                 color = Color.White.copy(alpha = 0.88f),
                                 style = MaterialTheme.typography.labelMedium
                             )
@@ -255,7 +267,7 @@ fun DetailScreen(
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Text(
-                                text = title.synopsis,
+                                text = resolvedTitle.synopsis,
                                 color = Color.White.copy(alpha = 0.85f),
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 2,
@@ -279,8 +291,8 @@ fun DetailScreen(
                         Spacer(Modifier.height(12.dp))
                         TechBadgeRow(
                             year = title.year,
-                            runtime = title.runtimeLabel,
-                            rating = title.rating,
+                            runtime = resolvedTitle.runtimeLabel,
+                            rating = resolvedTitle.rating,
                             badges = title.badges,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -292,7 +304,7 @@ fun DetailScreen(
             item(key = "episodes_shelf") {
                 Spacer(Modifier.height(16.dp))
                 Box(modifier = Modifier.padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)) {
-                    if (title.seasonsCount > 1) {
+                    if (resolvedTitle.seasonsCount > 1) {
                         Row(
                             modifier = Modifier
                                 .clip(AppleTVRadii.Pill)
@@ -321,7 +333,7 @@ fun DetailScreen(
                                 .background(colors.popoverBg)
                                 .width(156.dp)
                         ) {
-                            for (s in 1..title.seasonsCount) {
+                            for (s in 1..resolvedTitle.seasonsCount) {
                                 DropdownMenuItem(
                                     text = {
                                         Text(
@@ -362,16 +374,16 @@ fun DetailScreen(
 
             }
 
-            if (title.trailers.isNotEmpty()) {
+            if (resolvedTitle.trailers.isNotEmpty()) {
                 item(key = "trailers_shelf") {
                     Spacer(Modifier.height(26.dp))
-                    ShelfHeader(title = "Trailers", onClick = { onOpenTrailers("Trailers", title, title.trailers) })
+                    ShelfHeader(title = "Trailers", onClick = { onOpenTrailers("Trailers", title, resolvedTitle.trailers) })
                     Spacer(Modifier.height(12.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
                     ) {
-                        items(title.trailers, key = { it.id }) { clip ->
+                        items(resolvedTitle.trailers, key = { it.id }) { clip ->
                             ExtraClipCard(clip = clip, onClick = { onPlayEpisode(title, null) })
                         }
                     }
@@ -419,7 +431,7 @@ fun DetailScreen(
                     contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(title.castAndCrew.take(8), key = { "cast_${it.id}" }) { member ->
+                    items(resolvedTitle.castAndCrew.take(8), key = { "cast_${it.id}" }) { member ->
                         Column(
                             modifier = Modifier
                                 .width(106.dp)
@@ -471,9 +483,9 @@ fun DetailScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text("Information", color = colors.primaryText, style = MaterialTheme.typography.headlineSmall)
-                    FooterMetaPair("Rated", title.rating)
+                    FooterMetaPair("Rated", resolvedTitle.rating)
                     FooterMetaPair("Content Advisories", title.contentAdvisory)
-                    FooterMetaPair("Region of Origin", title.regionOfOrigin)
+                    FooterMetaPair("Region of Origin", resolvedTitle.regionOfOrigin)
 
                     Spacer(Modifier.height(6.dp))
                     Text("Languages", color = colors.primaryText, style = MaterialTheme.typography.headlineSmall)
@@ -533,7 +545,7 @@ fun DetailScreen(
                 )
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = title.synopsis,
+                    text = resolvedTitle.synopsis,
                     color = colors.secondaryText,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth()
@@ -630,7 +642,8 @@ private fun EpisodeCardItem(
             primary = episode.accentTop,
             secondary = episode.accentBottom,
             highlight = Color.White.copy(alpha = 0.25f),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            imageUrl = episode.stillUrl
         )
         Box(
             modifier = Modifier

@@ -40,7 +40,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +68,8 @@ fun CinematicArtworkCanvas(
     primary: Color,
     secondary: Color,
     highlight: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    imageUrl: String? = null
 ) {
     Box(
         modifier = modifier
@@ -95,6 +100,17 @@ fun CinematicArtworkCanvas(
                 ),
                 radius = size.maxDimension * 0.58f,
                 center = Offset(size.width * 0.22f, size.height * 0.68f)
+            )
+        }
+        if (!imageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(imageUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
         }
     }
@@ -536,7 +552,8 @@ fun ContinueWatchingCard(
             primary = item.artPrimary,
             secondary = item.artSecondary,
             highlight = item.artHighlight,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            imageUrl = item.backdropUrl ?: item.posterUrl
         )
         Box(
             modifier = Modifier
@@ -631,7 +648,8 @@ fun PosterCarouselCard(
             primary = item.artPrimary,
             secondary = item.artSecondary,
             highlight = item.artHighlight,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            imageUrl = item.posterUrl ?: item.backdropUrl
         )
         Box(
             modifier = Modifier
@@ -644,6 +662,24 @@ fun PosterCarouselCard(
                     )
                 )
         )
+        if (!item.letterboxdRating.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(AppleTVRadii.Pill)
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = item.letterboxdRating,
+                    color = Color(0xFF00E054),
+                    fontFamily = SFProRoundedFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp
+                )
+            }
+        }
         if (rankNumber != null) {
             Text(
                 text = rankNumber.toString(),
@@ -717,7 +753,8 @@ fun EditorialSpotlightCard(
             primary = item.artPrimary,
             secondary = item.artSecondary,
             highlight = item.artHighlight,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            imageUrl = item.backdropUrl ?: item.posterUrl
         )
         Box(
             modifier = Modifier

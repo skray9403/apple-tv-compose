@@ -38,6 +38,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.appletv.clone.R
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import com.appletv.clone.data.BackendPreferences
+import kotlinx.coroutines.launch
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.ui.components.SubPageTopBar
@@ -481,6 +487,166 @@ private fun RadioOptionRow(
                 tint = colors.accentBlue,
                 modifier = Modifier.size(18.dp)
             )
+        }
+    }
+}
+
+
+@Composable
+fun DataSourcesSubPage(
+    appState: AppleTVAppState,
+    onBack: () -> Unit
+) {
+    val colors = LocalAppleTVColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var tmdbInput by remember { mutableStateOf(appState.tmdbApiKeyOverride) }
+    var lbInput by remember { mutableStateOf(appState.letterboxdUsername) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        SubPageTopBar(
+            title = "TMDB & Letterboxd",
+            scrollFraction = 1f,
+            showCast = false,
+            showShare = false,
+            onBack = onBack
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = AppleTVDimensions.ScreenHorizontalPadding,
+                end = AppleTVDimensions.ScreenHorizontalPadding,
+                top = 16.dp,
+                bottom = 36.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            item(key = "tmdb_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("TMDB API v3 / READ ACCESS TOKEN")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = if (appState.hasBuildConfigTmdbKey)
+                                "CI secret key is bundled. Enter a key below only to override it on this device."
+                            else
+                                "Paste your TMDB v3 API Key or v4 Read Access Token for live Apple TV+ catalog, search, cast, episodes, and artwork.",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 14.dp)
+                        ) {
+                            if (tmdbInput.isEmpty()) {
+                                Text(
+                                    text = if (appState.hasBuildConfigTmdbKey) "Using GitHub Actions secret..." else "TMDB API Key or Bearer Token",
+                                    color = colors.tertiaryText,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            BasicTextField(
+                                value = tmdbInput,
+                                onValueChange = { tmdbInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Text(
+                            text = "Status: ${appState.tmdbStatusMessage}",
+                            color = colors.accentBlue,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            item(key = "lb_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("LETTERBOXD PUBLIC RSS")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Enter your public Letterboxd username (no API key needed) to show your recent diary and star ratings on Home.",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 14.dp)
+                        ) {
+                            if (lbInput.isEmpty()) {
+                                Text(
+                                    text = "e.g. username",
+                                    color = colors.tertiaryText,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            BasicTextField(
+                                value = lbInput,
+                                onValueChange = { lbInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Text(
+                            text = "Status: ${appState.letterboxdStatusMessage}",
+                            color = Color(0xFF00E054),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            item(key = "save_sync_btn") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .clip(AppleTVRadii.GroupedCard)
+                        .background(colors.accentBlue)
+                        .clickable(enabled = !appState.isSyncingBackend) {
+                            BackendPreferences.saveTmdbKey(context, tmdbInput)
+                            BackendPreferences.saveLetterboxdUsername(context, lbInput)
+                            appState.loadBackendPrefs(context)
+                            scope.launch { appState.syncBackend(context) }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (appState.isSyncingBackend) "Syncing..." else "Save & Sync Now",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+            }
         }
     }
 }
