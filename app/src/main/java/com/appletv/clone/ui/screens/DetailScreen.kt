@@ -552,7 +552,7 @@ fun DetailScreen(
                 }
             }
 
-            val relatedPool = (appState.localLibraryTitles + appState.driveLibraryTitles + appState.stremioCatalogs.flatMap { it.items })
+            val relatedPool = (appState.localLibraryTitles + appState.driveLibraryTitles + appState.stremioCatalogShelves.flatMap { it.second })
                 .distinctBy { it.id }
                 .filter { it.id != title.id }
                 .take(8)

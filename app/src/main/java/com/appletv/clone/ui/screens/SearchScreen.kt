@@ -110,13 +110,13 @@ fun SearchScreen(
     val catalogPool = remember(
         appState.localLibraryTitles,
         appState.driveLibraryTitles,
-        appState.stremioCatalogs,
+        appState.stremioCatalogShelves,
         appState.letterboxdWatchlistTitles,
         appState.traktWatchlistTitles
     ) {
         (appState.localLibraryTitles +
             appState.driveLibraryTitles +
-            appState.stremioCatalogs.flatMap { it.items } +
+            appState.stremioCatalogShelves.flatMap { it.second } +
             appState.letterboxdWatchlistTitles +
             appState.traktWatchlistTitles)
             .distinctBy { it.id }
