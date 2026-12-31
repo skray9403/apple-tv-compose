@@ -311,6 +311,34 @@ fun HomeScreen(
                     }
                     Spacer(Modifier.height(26.dp))
                 }
+                if (appState.traktWatchlistTitles.isNotEmpty()) {
+                    ShelfHeader(title = "Trakt.tv Watchlist", onClick = { onOpenSeeAll("Trakt.tv Watchlist", appState.traktWatchlistTitles, false) })
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                    ) {
+                        items(appState.traktWatchlistTitles, key = { "trakt_${it.id}" }) { item ->
+                            PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+                        }
+                    }
+                    Spacer(Modifier.height(26.dp))
+                }
+                appState.stremioCatalogShelves.forEachIndexed { sIdx, (shelfName, shelfItems) ->
+                    if (shelfItems.isNotEmpty()) {
+                        ShelfHeader(title = shelfName, onClick = { onOpenSeeAll(shelfName, shelfItems, false) })
+                        Spacer(Modifier.height(12.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                            horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                        ) {
+                            items(shelfItems, key = { "stremio_${sIdx}_${it.id}" }) { item ->
+                                PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+                            }
+                        }
+                        Spacer(Modifier.height(26.dp))
+                    }
+                }
                 ShelfHeader(title = "Top 10 on Apple TV", onClick = { onOpenSeeAll("Top 10 on Apple TV", top10Items, false) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(

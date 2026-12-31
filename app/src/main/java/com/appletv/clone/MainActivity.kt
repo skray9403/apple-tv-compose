@@ -93,6 +93,8 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 appState.loadLocalLibraryCache(this@MainActivity)
                 appState.loadDriveLibraryCache(this@MainActivity)
+                appState.loadPluginCaches(this@MainActivity)
+                appState.refreshStremioCatalogs()
                 appState.syncBackend(this@MainActivity)
             }
             val zoomRegistry = remember { ZoomBoundsRegistry() }

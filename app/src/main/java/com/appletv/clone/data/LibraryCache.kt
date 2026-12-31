@@ -10,8 +10,9 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Atomic JSON cache for scanned local library titles (filesDir/library_cache.json).
+ * Atomic JSON cache for scanned local, Google Drive, Letterboxd, and Trakt libraries.
  * Writes to .tmp and renames so interrupted writes never corrupt the library.
+ * Never persists volatile streamHeaders.
  */
 object LibraryCache {
     private const val CACHE_FILE = "library_cache.json"
@@ -43,6 +44,9 @@ object LibraryCache {
                     put("localUri", t.localUri ?: "")
                     put("fileName", t.fileName ?: "")
                     put("sourceType", t.sourceType)
+                    put("imdbId", t.imdbId ?: "")
+                    put("letterboxdRating", t.letterboxdRating ?: "")
+                    put("letterboxdWatchedDate", t.letterboxdWatchedDate ?: "")
                     put("badges", JSONArray(t.badges))
                     val eps = JSONArray()
                     t.episodes.forEach { e ->
@@ -135,10 +139,14 @@ object LibraryCache {
                             tmdbMediaType = o.optString("tmdbMediaType").takeIf { it.isNotBlank() },
                             posterUrl = o.optString("posterUrl").takeIf { it.isNotBlank() },
                             backdropUrl = o.optString("backdropUrl").takeIf { it.isNotBlank() },
+                            letterboxdRating = o.optString("letterboxdRating").takeIf { it.isNotBlank() },
+                            letterboxdWatchedDate = o.optString("letterboxdWatchedDate").takeIf { it.isNotBlank() },
                             logoUrl = o.optString("logoUrl").takeIf { it.isNotBlank() },
                             localUri = o.optString("localUri").takeIf { it.isNotBlank() },
                             fileName = o.optString("fileName").takeIf { it.isNotBlank() },
-                            sourceType = o.optString("sourceType", "LOCAL")
+                            sourceType = o.optString("sourceType", "LOCAL"),
+                            imdbId = o.optString("imdbId").takeIf { it.isNotBlank() },
+                            streamHeaders = emptyMap()
                         )
                     )
                 }

@@ -184,6 +184,20 @@ fun PlayerHudScreen(
                     prepare()
                     playWhenReady = true
                 }
+        } else if (
+            (mediaUriString.startsWith("https://", ignoreCase = true) || mediaUriString.startsWith("http://", ignoreCase = true)) &&
+            title.streamHeaders.isNotEmpty()
+        ) {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(title.streamHeaders)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .build().apply {
+                    setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
+                    prepare()
+                    playWhenReady = true
+                }
         } else {
             ExoPlayer.Builder(context).build().apply {
                 setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
@@ -251,9 +265,13 @@ fun PlayerHudScreen(
             activity.window.attributes = lp
         }
         val uri = Uri.parse(uriStr)
-        val authHeaders = if (isDriveStream && !resolvedDriveToken.isNullOrBlank()) {
-            arrayOf("Authorization", "Bearer ${resolvedDriveToken.orEmpty()}")
-        } else null
+        val authHeaders = when {
+            isDriveStream && !resolvedDriveToken.isNullOrBlank() ->
+                arrayOf("Authorization", "Bearer ${resolvedDriveToken.orEmpty()}")
+            !isDriveStream && title.streamHeaders.isNotEmpty() ->
+                title.streamHeaders.flatMap { (k, v) -> listOf(k, v) }.toTypedArray()
+            else -> null
+        }
         val packages = listOf("dev.anilbeesetti.nextplayer.debug", "dev.anilbeesetti.nextplayer")
         for (pkg in packages) {
             val intent = Intent(Intent.ACTION_VIEW).apply {

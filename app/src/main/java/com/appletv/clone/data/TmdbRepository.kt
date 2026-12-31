@@ -136,7 +136,7 @@ object TmdbRepository {
         runCatching {
             val tmdbId = base.tmdbId ?: return@runCatching base
             val mediaType = base.tmdbMediaType ?: if (base.category.equals("Movie", ignoreCase = true)) "movie" else "tv"
-            val json = getJson("/$mediaType/$tmdbId?append_to_response=credits,videos,images&include_image_language=en,null", apiKey)
+            val json = getJson("/$mediaType/$tmdbId?append_to_response=credits,videos,images,external_ids&include_image_language=en,null", apiKey)
 
             val overview = json.optString("overview").takeIf { it.isNotBlank() } ?: base.synopsis
             val genresArr = json.optJSONArray("genres")
@@ -252,6 +252,7 @@ object TmdbRepository {
                 }.getOrDefault(emptyList()).ifEmpty { base.episodes }
             } else emptyList()
 
+            val imdbIdResolved = json.optJSONObject("external_ids")?.optString("imdb_id")?.takeIf { it.isNotBlank() && it != "null" } ?: json.optString("imdb_id").takeIf { it.isNotBlank() && it != "null" } ?: base.imdbId
             val originCountry = json.optJSONArray("origin_country")?.optString(0)?.takeIf { it.isNotBlank() }
                 ?: base.regionOfOrigin
 
@@ -267,7 +268,8 @@ object TmdbRepository {
                 logoUrl = logoUrl,
                 castAndCrew = castList,
                 trailers = trailers,
-                episodes = if (base.localUri != null && base.episodes.isNotEmpty()) base.episodes else episodes
+                episodes = if (base.localUri != null && base.episodes.isNotEmpty()) base.episodes else episodes,
+                imdbId = imdbIdResolved
             )
         }
     }

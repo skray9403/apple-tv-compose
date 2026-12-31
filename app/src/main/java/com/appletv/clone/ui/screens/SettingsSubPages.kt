@@ -39,7 +39,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.appletv.clone.R
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import com.appletv.clone.data.TraktDeviceCode
+import com.appletv.clone.data.TraktRepository
+import kotlinx.coroutines.Job
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import android.app.Activity
@@ -515,6 +519,27 @@ fun DataSourcesSubPage(
     var driveClientSecretInput by remember { mutableStateOf(BackendPreferences.loadDriveClientSecret(context)) }
     var driveRefreshInput by remember { mutableStateOf(BackendPreferences.loadDriveRefreshToken(context)) }
     var driveFolderInput by remember { mutableStateOf(BackendPreferences.loadDriveFolderId(context)) }
+    var traktClientIdInput by remember { mutableStateOf(BackendPreferences.loadTraktClientId(context)) }
+    var traktClientSecretInput by remember { mutableStateOf(BackendPreferences.loadTraktClientSecret(context)) }
+    var traktTokenInput by remember { mutableStateOf(BackendPreferences.loadTraktAccessToken(context)) }
+    var activeTraktCode by remember { mutableStateOf<TraktDeviceCode?>(null) }
+    var traktPollJob by remember { mutableStateOf<Job?>(null) }
+    var stremioUrlInput by remember { mutableStateOf("") }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            traktPollJob?.cancel()
+            traktPollJob = null
+        }
+    }
+
+    val lbImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch { appState.importLetterboxdUri(context, uri) }
+        }
+    }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -541,7 +566,7 @@ fun DataSourcesSubPage(
             .background(colors.background)
     ) {
         SubPageTopBar(
-            title = "TMDB & Letterboxd",
+            title = "Plugin Hub",
             scrollFraction = 1f,
             showCast = false,
             showShare = false,
@@ -816,6 +841,325 @@ fun DataSourcesSubPage(
                 }
             }
 
+            item(key = "lb_import_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("LETTERBOXD WATCHLIST IMPORT (ZIP / CSV)")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Pick your exported Letterboxd .zip archive or watchlist.csv / diary.csv to import films directly into Watchlist with TMDB posters.",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF00A846))
+                                .clickable(enabled = !appState.isImportingLetterboxd) {
+                                    lbImportLauncher.launch(
+                                        arrayOf(
+                                            "application/zip",
+                                            "application/x-zip-compressed",
+                                            "text/csv",
+                                            "text/comma-separated-values",
+                                            "text/plain",
+                                            "application/octet-stream"
+                                        )
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (appState.isImportingLetterboxd) "Importing..." else "Import Letterboxd ZIP / CSV",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        Text(
+                            text = "Import Status: ${appState.letterboxdImportStatus}",
+                            color = Color(0xFF00E054),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            item(key = "trakt_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("TRAKT.TV WATCHLIST SYNC")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Connect Trakt.tv via Device Code (trakt.tv/activate) or paste your Trakt API Client ID & Access Token to sync Watchlist movies and shows.",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (traktClientIdInput.isEmpty()) {
+                                Text("Trakt Client ID", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = traktClientIdInput,
+                                onValueChange = { traktClientIdInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (traktClientSecretInput.isEmpty()) {
+                                Text("Trakt Client Secret (for Device Code)", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = traktClientSecretInput,
+                                onValueChange = { traktClientSecretInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (traktTokenInput.isEmpty()) {
+                                Text("Trakt Access Token (auto-filled on pair)", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = traktTokenInput,
+                                onValueChange = { traktTokenInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        activeTraktCode?.let { code ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF2B1218))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Visit ${code.verificationUrl} and enter:",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = code.userCode,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFED1C24))
+                                    .clickable {
+                                        BackendPreferences.saveTraktConfig(context, traktClientIdInput, traktClientSecretInput, traktTokenInput)
+                                        traktPollJob?.cancel()
+                                        traktPollJob = scope.launch {
+                                            appState.traktStatusMessage = "Requesting device code..."
+                                            TraktRepository.requestDeviceCode(traktClientIdInput).fold(
+                                                onSuccess = { dev ->
+                                                    activeTraktCode = dev
+                                                    appState.traktStatusMessage = "Enter ${dev.userCode} at ${dev.verificationUrl}"
+                                                    TraktRepository.pollDeviceToken(
+                                                        context = context,
+                                                        clientId = traktClientIdInput,
+                                                        clientSecret = traktClientSecretInput,
+                                                        device = dev,
+                                                        onStatus = { msg -> appState.traktStatusMessage = msg }
+                                                    ).fold(
+                                                        onSuccess = { tok ->
+                                                            traktTokenInput = tok
+                                                            activeTraktCode = null
+                                                            appState.loadBackendPrefs(context)
+                                                            appState.syncTraktWatchlist(context)
+                                                        },
+                                                        onFailure = { err ->
+                                                            activeTraktCode = null
+                                                            appState.traktStatusMessage = err.message ?: "Pairing failed"
+                                                        }
+                                                    )
+                                                },
+                                                onFailure = { err ->
+                                                    appState.traktStatusMessage = err.message ?: "Check Client ID"
+                                                }
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Pair Device Code", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.background)
+                                    .clickable(enabled = !appState.isSyncingTrakt) {
+                                        BackendPreferences.saveTraktConfig(context, traktClientIdInput, traktClientSecretInput, traktTokenInput)
+                                        appState.loadBackendPrefs(context)
+                                        scope.launch { appState.syncTraktWatchlist(context) }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (appState.isSyncingTrakt) "Syncing..." else "Sync Watchlist",
+                                    color = colors.primaryText,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Trakt Status: ${appState.traktStatusMessage}",
+                            color = Color(0xFFFF5A5F),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            item(key = "stremio_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("STREMIO ADDONS (MANIFEST.JSON)")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Install any Stremio v3 plugin by pasting its manifest.json URL (or stremio:// link). Catalogs appear on Home and direct HTTP streams appear on Show/Movie Detail.",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (stremioUrlInput.isEmpty()) {
+                                Text("https://.../manifest.json", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = stremioUrlInput,
+                                onValueChange = { stremioUrlInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF7B5BF5))
+                                .clickable(enabled = !appState.isSyncingStremio && stremioUrlInput.isNotBlank()) {
+                                    val urlToInstall = stremioUrlInput
+                                    scope.launch {
+                                        appState.installStremioAddon(context, urlToInstall)
+                                        stremioUrlInput = ""
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (appState.isSyncingStremio) "Installing..." else "Install Stremio Plugin",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        appState.stremioAddons.forEach { addon ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.background)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text(
+                                        text = addon.name,
+                                        color = colors.primaryText,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Text(
+                                        text = "${addon.catalogs.size} catalogs · ${addon.resources.joinToString(", ")}",
+                                        color = colors.secondaryText,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Text(
+                                    text = "Remove",
+                                    color = Color(0xFFFF453A),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.clickable {
+                                        appState.removeStremioAddon(context, addon.id)
+                                    }
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Plugins: ${appState.stremioStatusMessage}",
+                            color = Color(0xFF9F85FF),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
             item(key = "save_sync_btn") {
                 Box(
                     modifier = Modifier
@@ -834,12 +1178,17 @@ fun DataSourcesSubPage(
                                 refreshToken = driveRefreshInput,
                                 folderId = driveFolderInput
                             )
+                            BackendPreferences.saveTraktConfig(context, traktClientIdInput, traktClientSecretInput, traktTokenInput)
                             appState.loadBackendPrefs(context)
                             scope.launch {
                                 appState.syncBackend(context)
                                 if (appState.hasDriveCredentials) {
                                     appState.scanDriveLibrary(context)
                                 }
+                                if (appState.hasTraktCredentials) {
+                                    appState.syncTraktWatchlist(context)
+                                }
+                                appState.refreshStremioCatalogs()
                             }
                         },
                     contentAlignment = Alignment.Center

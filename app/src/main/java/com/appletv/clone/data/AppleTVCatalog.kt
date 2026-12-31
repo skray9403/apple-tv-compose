@@ -86,7 +86,9 @@ data class MediaTitle(
     val logoUrl: String? = null,
     val localUri: String? = null,
     val fileName: String? = null,
-    val sourceType: String = "LOCAL"
+    val sourceType: String = "LOCAL",
+    val imdbId: String? = null,
+    val streamHeaders: Map<String, String> = emptyMap()
 )
 
 @Immutable
@@ -149,7 +151,7 @@ enum class SettingsRoute(val title: String) {
     DL_LANGUAGES("Languages"),
     PRIVACY("Apple TV App & Privacy"),
     DIAGNOSTICS("About Diagnostics & Privacy"),
-    DATA_SOURCES("TMDB & Letterboxd")
+    DATA_SOURCES("Plugin Hub")
 }
 
 sealed interface AppOverlay {
@@ -224,6 +226,21 @@ class AppleTVAppState {
     var driveFolderId by mutableStateOf("")
     var hasDriveCredentials by mutableStateOf(false)
 
+    // Phase 3: Plugin Hub (Letterboxd Import, Trakt.tv, Stremio Addons)
+    var letterboxdImportedTitles by mutableStateOf<List<MediaTitle>>(emptyList())
+    var letterboxdImportStatus by mutableStateOf("No export imported")
+    var isImportingLetterboxd by mutableStateOf(false)
+
+    var traktWatchlistTitles by mutableStateOf<List<MediaTitle>>(emptyList())
+    var traktStatusMessage by mutableStateOf("Not connected")
+    var isSyncingTrakt by mutableStateOf(false)
+    var hasTraktCredentials by mutableStateOf(false)
+
+    var stremioAddons by mutableStateOf<List<StremioAddon>>(emptyList())
+    var stremioCatalogShelves by mutableStateOf<List<Pair<String, List<MediaTitle>>>>(emptyList())
+    var stremioStatusMessage by mutableStateOf("No plugins installed")
+    var isSyncingStremio by mutableStateOf(false)
+
     suspend fun loadLocalLibraryCache(context: Context) {
         val cached = LibraryCache.load(context)
         if (cached.isNotEmpty()) {
@@ -271,6 +288,110 @@ class AppleTVAppState {
         driveFolderId = BackendPreferences.loadDriveFolderId(context)
         hasDriveCredentials = BackendPreferences.loadDriveAccessToken(context).isNotBlank() ||
             (BackendPreferences.loadDriveRefreshToken(context).isNotBlank() && BackendPreferences.loadDriveClientId(context).isNotBlank())
+        hasTraktCredentials = BackendPreferences.loadTraktClientId(context).isNotBlank() &&
+            (BackendPreferences.loadTraktAccessToken(context).isNotBlank() || BackendPreferences.loadTraktRefreshToken(context).isNotBlank())
+        stremioAddons = BackendPreferences.loadStremioAddons(context)
+        stremioStatusMessage = if (stremioAddons.isEmpty()) "No plugins installed" else "${stremioAddons.size} Stremio plugin${if (stremioAddons.size == 1) "" else "s"} installed"
+    }
+
+    suspend fun loadPluginCaches(context: Context) {
+        val lbCached = LibraryCache.load(context, "letterboxd_watchlist_cache.json")
+        if (lbCached.isNotEmpty()) {
+            letterboxdImportedTitles = lbCached
+            letterboxdImportStatus = "${lbCached.size} Letterboxd films cached"
+        }
+        val traktCached = LibraryCache.load(context, "trakt_watchlist_cache.json")
+        if (traktCached.isNotEmpty()) {
+            traktWatchlistTitles = traktCached
+            traktStatusMessage = "${traktCached.size} Trakt items cached"
+        }
+    }
+
+    suspend fun importLetterboxdUri(context: Context, uri: android.net.Uri) {
+        if (isImportingLetterboxd) return
+        isImportingLetterboxd = true
+        try {
+            LetterboxdImportRepository.importFromUri(
+                context = context,
+                uri = uri,
+                tmdbApiKey = effectiveTmdbKey,
+                existingCache = letterboxdImportedTitles,
+                onProgress = { msg -> letterboxdImportStatus = msg }
+            ).fold(
+                onSuccess = { imported ->
+                    letterboxdImportedTitles = imported
+                    LibraryCache.save(context, imported, "letterboxd_watchlist_cache.json")
+                    letterboxdImportStatus = "Imported ${imported.size} Letterboxd films"
+                },
+                onFailure = { err ->
+                    letterboxdImportStatus = "Import failed: ${err.message ?: "invalid file"}"
+                }
+            )
+        } finally {
+            isImportingLetterboxd = false
+        }
+    }
+
+    suspend fun syncTraktWatchlist(context: Context) {
+        if (isSyncingTrakt) return
+        isSyncingTrakt = true
+        try {
+            TraktRepository.syncWatchlist(
+                context = context,
+                tmdbApiKey = effectiveTmdbKey,
+                onProgress = { msg -> traktStatusMessage = msg }
+            ).fold(
+                onSuccess = { items ->
+                    traktWatchlistTitles = items
+                    LibraryCache.save(context, items, "trakt_watchlist_cache.json")
+                    traktStatusMessage = if (items.isEmpty()) "Connected (Watchlist empty)" else "Synced ${items.size} Trakt items"
+                },
+                onFailure = { err ->
+                    traktStatusMessage = "Trakt error: ${err.message ?: "check auth"}"
+                }
+            )
+        } finally {
+            isSyncingTrakt = false
+        }
+    }
+
+    suspend fun installStremioAddon(context: Context, manifestUrl: String) {
+        if (isSyncingStremio) return
+        isSyncingStremio = true
+        stremioStatusMessage = "Validating manifest.json..."
+        try {
+            StremioAddonRepository.installAddon(manifestUrl).fold(
+                onSuccess = { addon ->
+                    val updated = (stremioAddons.filterNot { it.id == addon.id } + addon)
+                    stremioAddons = updated
+                    BackendPreferences.saveStremioAddons(context, updated)
+                    stremioStatusMessage = "Installed ${addon.name} (${updated.size} total)"
+                    stremioCatalogShelves = StremioAddonRepository.fetchCatalogShelves(updated)
+                },
+                onFailure = { err ->
+                    stremioStatusMessage = "Addon error: ${err.message ?: "invalid manifest"}"
+                }
+            )
+        } finally {
+            isSyncingStremio = false
+        }
+    }
+
+    fun removeStremioAddon(context: Context, addonId: String) {
+        val updated = stremioAddons.filterNot { it.id == addonId }
+        stremioAddons = updated
+        BackendPreferences.saveStremioAddons(context, updated)
+        stremioStatusMessage = if (updated.isEmpty()) "No plugins installed" else "${updated.size} Stremio plugins installed"
+    }
+
+    suspend fun refreshStremioCatalogs() {
+        if (stremioAddons.isEmpty() || isSyncingStremio) return
+        isSyncingStremio = true
+        try {
+            stremioCatalogShelves = StremioAddonRepository.fetchCatalogShelves(stremioAddons)
+        } finally {
+            isSyncingStremio = false
+        }
     }
 
     suspend fun loadDriveLibraryCache(context: Context) {

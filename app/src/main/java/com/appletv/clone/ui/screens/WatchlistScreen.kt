@@ -14,15 +14,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,8 +46,22 @@ import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
 import com.appletv.clone.ui.theme.AppleTVDimensions
+import com.appletv.clone.ui.theme.AppleTVRadii
 import com.appletv.clone.ui.theme.LocalAppleTVColors
 import com.appletv.clone.ui.theme.SFProRoundedFamily
+
+private enum class WatchlistFilter(val label: String) {
+    ALL("All"),
+    SAVED("Saved"),
+    LETTERBOXD("Letterboxd"),
+    TRAKT("Trakt")
+}
+
+private fun MediaTitle.canonicalDedupeKey(): String {
+    tmdbId?.let { return "tmdb:${tmdbMediaType ?: "m"}:$it" }
+    imdbId?.takeIf { it.isNotBlank() }?.let { return "imdb:$it" }
+    return "title:${title.lowercase().trim()}|$year"
+}
 
 @Composable
 fun WatchlistScreen(
@@ -50,26 +70,34 @@ fun WatchlistScreen(
     onOpenSettings: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
+    var activeFilter by remember { mutableStateOf(WatchlistFilter.ALL) }
 
-    val allKnown = remember(
-        appState.localLibraryTitles,
-        appState.driveLibraryTitles,
-        appState.tmdbHeroTitles,
-        appState.tmdbTrendingTitles,
-        appState.tmdbNewReleases,
-        appState.letterboxdDiaryTitles
-    ) {
-        (appState.localLibraryTitles +
-            appState.driveLibraryTitles +
-            appState.tmdbHeroTitles +
-            appState.tmdbTrendingTitles +
-            appState.tmdbNewReleases +
-            appState.letterboxdDiaryTitles +
-            AppleTVCatalog.allTitles).distinctBy { it.id }
+    val savedItems by remember {
+        derivedStateOf {
+            val allKnown = (
+                appState.localLibraryTitles +
+                    appState.driveLibraryTitles +
+                    appState.tmdbHeroTitles +
+                    appState.tmdbTrendingTitles +
+                    appState.tmdbNewReleases +
+                    appState.letterboxdDiaryTitles +
+                    appState.stremioCatalogShelves.flatMap { it.second } +
+                    AppleTVCatalog.allTitles
+                ).distinctBy { it.id }
+            allKnown.filter { appState.isInWatchlist(it.id) }
+        }
     }
 
-    val savedItems = remember(appState.watchlistIds.toList(), allKnown) {
-        allKnown.filter { appState.isInWatchlist(it.id) }
+    val displayedItems by remember {
+        derivedStateOf {
+            val raw = when (activeFilter) {
+                WatchlistFilter.ALL -> savedItems + appState.letterboxdImportedTitles + appState.traktWatchlistTitles
+                WatchlistFilter.SAVED -> savedItems
+                WatchlistFilter.LETTERBOXD -> appState.letterboxdImportedTitles
+                WatchlistFilter.TRAKT -> appState.traktWatchlistTitles
+            }
+            raw.distinctBy { it.canonicalDedupeKey() }
+        }
     }
 
     Column(
@@ -104,7 +132,37 @@ fun WatchlistScreen(
             }
         }
 
-        if (savedItems.isEmpty()) {
+        // Source Filter Pills: All · Saved · Letterboxd · Trakt
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(WatchlistFilter.entries) { filter ->
+                val count = when (filter) {
+                    WatchlistFilter.ALL -> (savedItems + appState.letterboxdImportedTitles + appState.traktWatchlistTitles)
+                        .distinctBy { it.canonicalDedupeKey() }.size
+                    WatchlistFilter.SAVED -> savedItems.size
+                    WatchlistFilter.LETTERBOXD -> appState.letterboxdImportedTitles.size
+                    WatchlistFilter.TRAKT -> appState.traktWatchlistTitles.size
+                }
+                val selected = activeFilter == filter
+                Box(
+                    modifier = Modifier
+                        .clip(AppleTVRadii.Pill)
+                        .background(if (selected) colors.primaryText else colors.groupedCardBg)
+                        .clickable { activeFilter = filter }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = if (count > 0) "${filter.label} ($count)" else filter.label,
+                        color = if (selected) colors.background else colors.primaryText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+            }
+        }
+
+        if (displayedItems.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -122,13 +180,21 @@ fun WatchlistScreen(
                         modifier = Modifier.size(40.dp)
                     )
                     Text(
-                        text = "Your Watchlist is Empty",
+                        text = when (activeFilter) {
+                            WatchlistFilter.LETTERBOXD -> "No Letterboxd Export Imported"
+                            WatchlistFilter.TRAKT -> "Trakt.tv Not Synced"
+                            else -> "Your Watchlist is Empty"
+                        },
                         color = colors.primaryText,
                         style = MaterialTheme.typography.titleLarge,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Tap + on any movie or TV show from Home, Library, or Search to keep track of what you want to watch next.",
+                        text = when (activeFilter) {
+                            WatchlistFilter.LETTERBOXD -> "Open Settings → Plugin Hub to import your Letterboxd watchlist.csv or full .zip export."
+                            WatchlistFilter.TRAKT -> "Open Settings → Plugin Hub to pair Trakt.tv via Device Code and sync your Watchlist."
+                            else -> "Tap + on any movie or TV show, or import from Letterboxd / Trakt in Settings → Plugin Hub."
+                        },
                         color = colors.secondaryText,
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
@@ -148,7 +214,7 @@ fun WatchlistScreen(
                 horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap),
                 verticalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
             ) {
-                items(savedItems, key = { "wl_${it.id}" }) { item ->
+                items(displayedItems, key = { "wl_${activeFilter.name}_${it.canonicalDedupeKey()}" }) { item ->
                     PosterCarouselCard(
                         item = item,
                         onClick = { onSelectTitle(item) },

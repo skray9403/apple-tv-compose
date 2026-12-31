@@ -57,6 +57,8 @@ import com.appletv.clone.data.CastMember
 import com.appletv.clone.data.EpisodeItem
 import com.appletv.clone.data.ExtraClip
 import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.data.StremioAddonRepository
+import com.appletv.clone.data.StremioStreamItem
 import com.appletv.clone.data.TmdbRepository
 import com.appletv.clone.ui.components.AppleTvCircleBadge
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
@@ -115,6 +117,23 @@ fun DetailScreen(
     var showSeasonMenu by remember { mutableStateOf(false) }
     var showMoreSynopsisSheet by remember { mutableStateOf(false) }
     var activeEpisodeForSheet by remember { mutableStateOf<EpisodeItem?>(null) }
+    var pluginStreams by remember(resolvedTitle.id, selectedSeason) { mutableStateOf<List<StremioStreamItem>>(emptyList()) }
+    var loadingPluginStreams by remember(resolvedTitle.id, selectedSeason) { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(resolvedTitle.id, resolvedTitle.imdbId, selectedSeason, appState.stremioAddons) {
+        if (appState.stremioAddons.isEmpty()) {
+            pluginStreams = emptyList()
+            return@LaunchedEffect
+        }
+        loadingPluginStreams = true
+        pluginStreams = StremioAddonRepository.fetchStreamsForTitle(
+            addons = appState.stremioAddons,
+            title = resolvedTitle,
+            season = selectedSeason,
+            episode = 1
+        )
+        loadingPluginStreams = false
+    }
 
     val seasonEpisodes = remember(resolvedTitle.id, resolvedTitle.episodes.size, selectedSeason) {
         resolvedTitle.episodes.filter { it.seasonNumber == selectedSeason }
@@ -388,6 +407,76 @@ fun DetailScreen(
                 }
             }
 
+            }
+
+            if (appState.stremioAddons.isNotEmpty() && (loadingPluginStreams || pluginStreams.isNotEmpty())) {
+                item(key = "plugin_streams_shelf") {
+                    Spacer(Modifier.height(22.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = if (loadingPluginStreams) "Plugin Streams · Searching..." else "Plugin Streams (${pluginStreams.size})",
+                            color = colors.primaryText,
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        pluginStreams.take(8).forEach { stream ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                                    .clip(AppleTVRadii.GroupedCard)
+                                    .background(colors.groupedCardBg)
+                                    .clickable {
+                                        onPlayEpisode(
+                                            resolvedTitle.copy(
+                                                localUri = stream.url,
+                                                streamHeaders = stream.headers
+                                            ),
+                                            null
+                                        )
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accentBlue.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_sf_play_fill),
+                                        contentDescription = "Play stream",
+                                        tint = colors.accentBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stream.title,
+                                        color = colors.primaryText,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = stream.description,
+                                        color = colors.secondaryText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             if (resolvedTitle.trailers.isNotEmpty()) {

@@ -13,6 +13,14 @@ object BackendPreferences {
     private const val KEY_DRIVE_REFRESH_TOKEN = "drive_refresh_token"
     private const val KEY_DRIVE_FOLDER_ID = "drive_folder_id"
 
+    // Phase 3: Trakt.tv + Stremio Addons
+    private const val KEY_TRAKT_CLIENT_ID = "trakt_client_id"
+    private const val KEY_TRAKT_CLIENT_SECRET = "trakt_client_secret"
+    private const val KEY_TRAKT_ACCESS_TOKEN = "trakt_access_token"
+    private const val KEY_TRAKT_REFRESH_TOKEN = "trakt_refresh_token"
+    private const val KEY_TRAKT_TOKEN_EXPIRY = "trakt_token_expiry_ms"
+    private const val KEY_STREMIO_ADDONS_JSON = "stremio_addons_json"
+
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun loadTmdbKey(context: Context): String = prefs(context).getString(KEY_TMDB_API_KEY, "")?.trim().orEmpty()
@@ -59,6 +67,51 @@ object BackendPreferences {
             .putString(KEY_DRIVE_CLIENT_SECRET, clientSecret.trim())
             .putString(KEY_DRIVE_REFRESH_TOKEN, refreshToken.trim())
             .putString(KEY_DRIVE_FOLDER_ID, folderId.trim())
+            .apply()
+    }
+
+    // Trakt.tv
+    fun loadTraktClientId(context: Context): String = prefs(context).getString(KEY_TRAKT_CLIENT_ID, "")?.trim().orEmpty()
+    fun loadTraktClientSecret(context: Context): String = prefs(context).getString(KEY_TRAKT_CLIENT_SECRET, "")?.trim().orEmpty()
+    fun loadTraktAccessToken(context: Context): String = prefs(context).getString(KEY_TRAKT_ACCESS_TOKEN, "")?.trim().orEmpty()
+    fun loadTraktRefreshToken(context: Context): String = prefs(context).getString(KEY_TRAKT_REFRESH_TOKEN, "")?.trim().orEmpty()
+    fun loadTraktTokenExpiryMs(context: Context): Long = prefs(context).getLong(KEY_TRAKT_TOKEN_EXPIRY, 0L)
+
+    fun saveTraktConfig(
+        context: Context,
+        clientId: String,
+        clientSecret: String,
+        accessToken: String
+    ) {
+        prefs(context).edit()
+            .putString(KEY_TRAKT_CLIENT_ID, clientId.trim())
+            .putString(KEY_TRAKT_CLIENT_SECRET, clientSecret.trim())
+            .putString(KEY_TRAKT_ACCESS_TOKEN, accessToken.trim())
+            .apply()
+    }
+
+    fun saveTraktTokens(
+        context: Context,
+        accessToken: String,
+        refreshToken: String,
+        expiryMs: Long
+    ) {
+        prefs(context).edit()
+            .putString(KEY_TRAKT_ACCESS_TOKEN, accessToken.trim())
+            .putString(KEY_TRAKT_REFRESH_TOKEN, refreshToken.trim())
+            .putLong(KEY_TRAKT_TOKEN_EXPIRY, expiryMs)
+            .apply()
+    }
+
+    // Stremio Addons
+    fun loadStremioAddons(context: Context): List<StremioAddon> {
+        val raw = prefs(context).getString(KEY_STREMIO_ADDONS_JSON, "").orEmpty()
+        return StremioAddonRepository.deserializeAddons(raw)
+    }
+
+    fun saveStremioAddons(context: Context, addons: List<StremioAddon>) {
+        prefs(context).edit()
+            .putString(KEY_STREMIO_ADDONS_JSON, StremioAddonRepository.serializeAddons(addons))
             .apply()
     }
 }
