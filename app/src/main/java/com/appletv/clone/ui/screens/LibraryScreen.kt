@@ -48,6 +48,7 @@ import androidx.core.content.ContextCompat
 import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.data.SettingsRoute
 import com.appletv.clone.ui.components.PosterCarouselCard
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
@@ -56,6 +57,8 @@ import com.appletv.clone.ui.theme.AppleTVRadii
 import com.appletv.clone.ui.theme.LocalAppleTVColors
 import com.appletv.clone.ui.theme.SFProRoundedFamily
 import kotlinx.coroutines.launch
+
+private enum class LibraryFilter(val label: String) { ALL("All"), PHONE("On Phone"), DRIVE("Google Drive") }
 
 @Composable
 fun LibraryScreen(
@@ -66,6 +69,7 @@ fun LibraryScreen(
     val colors = LocalAppleTVColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var activeFilter by remember { mutableStateOf(LibraryFilter.ALL) }
 
     fun hasVideoPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -99,6 +103,14 @@ fun LibraryScreen(
         }
     }
 
+    val visibleTitles = remember(activeFilter, appState.localLibraryTitles, appState.driveLibraryTitles) {
+        when (activeFilter) {
+            LibraryFilter.ALL -> (appState.localLibraryTitles + appState.driveLibraryTitles).distinctBy { it.id }
+            LibraryFilter.PHONE -> appState.localLibraryTitles
+            LibraryFilter.DRIVE -> appState.driveLibraryTitles
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -120,28 +132,48 @@ fun LibraryScreen(
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .height(34.dp)
+                        .height(32.dp)
                         .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                         .clip(AppleTVRadii.Pill)
                         .background(colors.accentBlue)
                         .clickable(enabled = !appState.isScanningLibrary) {
-                            if (granted) {
-                                scope.launch { appState.scanLocalLibrary(context) }
-                            } else {
-                                permLauncher.launch(permissionsToRequest)
-                            }
+                            if (granted) scope.launch { appState.scanLocalLibrary(context) }
+                            else permLauncher.launch(permissionsToRequest)
                         }
-                        .padding(horizontal = 14.dp),
+                        .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (appState.isScanningLibrary) "Scanning..." else "Scan Phone",
+                        text = if (appState.isScanningLibrary) "Scanning..." else "Phone",
                         color = Color.White,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                        .clip(AppleTVRadii.Pill)
+                        .background(if (appState.hasDriveCredentials) Color(0xFF1A73E8) else colors.groupedCardBg)
+                        .clickable(enabled = !appState.isScanningDrive) {
+                            if (appState.hasDriveCredentials) {
+                                scope.launch { appState.scanDriveLibrary(context) }
+                            } else {
+                                appState.openSettings()
+                                appState.settingsRoute = SettingsRoute.DATA_SOURCES
+                            }
+                        }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (appState.isScanningDrive) "Syncing..." else "Drive",
+                        color = if (appState.hasDriveCredentials) Color.White else colors.primaryText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
                 Box(
@@ -158,16 +190,50 @@ fun LibraryScreen(
             }
         }
 
-        if (appState.libraryScanStatus.isNotBlank()) {
+        // Source Filter Pills
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            LibraryFilter.entries.forEach { f ->
+                val selected = f == activeFilter
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(AppleTVRadii.Pill)
+                        .background(if (selected) colors.primaryText else colors.groupedCardBg)
+                        .clickable { activeFilter = f }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = f.label,
+                        color = if (selected) colors.background else colors.secondaryText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+            }
+        }
+
+        val statusLine = when (activeFilter) {
+            LibraryFilter.DRIVE -> appState.driveScanStatus
+            LibraryFilter.PHONE -> appState.libraryScanStatus
+            LibraryFilter.ALL -> listOf(appState.libraryScanStatus, appState.driveScanStatus)
+                .filter { it.isNotBlank() && it != "Not connected" }
+                .joinToString(" · ")
+        }
+        if (statusLine.isNotBlank()) {
             Text(
-                text = appState.libraryScanStatus,
+                text = statusLine,
                 color = colors.secondaryText,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 4.dp)
             )
         }
 
-        if (appState.localLibraryTitles.isEmpty()) {
+        if (visibleTitles.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -185,13 +251,16 @@ fun LibraryScreen(
                         modifier = Modifier.size(44.dp)
                     )
                     Text(
-                        text = if (granted) "No Local Movies or Shows Scanned" else "Scan Your Phone Library",
+                        text = if (activeFilter == LibraryFilter.DRIVE) "Connect Google Drive" else "Scan Phone or Google Drive",
                         color = colors.primaryText,
                         style = MaterialTheme.typography.titleLarge,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Scan local video files to auto-extract 4K, Dolby Vision, HDR, and Atmos metadata, group TV episodes by season, and pull posters and ClearLogos from TMDB.",
+                        text = if (activeFilter == LibraryFilter.DRIVE)
+                            "Sign in or paste a Google Drive token in Settings → TMDB & Letterboxd to scan and stream your Drive movies & shows directly."
+                        else
+                            "Scan local phone videos or connect Google Drive to extract 4K/DV/Atmos metadata, group episodes, and fetch TMDB posters & ClearLogos.",
                         color = colors.secondaryText,
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
@@ -203,18 +272,26 @@ fun LibraryScreen(
                             .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                             .clip(AppleTVRadii.Pill)
                             .background(colors.accentBlue)
-                            .clickable(enabled = !appState.isScanningLibrary) {
-                                if (granted) {
-                                    scope.launch { appState.scanLocalLibrary(context) }
+                            .clickable {
+                                if (activeFilter == LibraryFilter.DRIVE) {
+                                    if (appState.hasDriveCredentials) scope.launch { appState.scanDriveLibrary(context) }
+                                    else {
+                                        appState.openSettings()
+                                        appState.settingsRoute = SettingsRoute.DATA_SOURCES
+                                    }
                                 } else {
-                                    permLauncher.launch(permissionsToRequest)
+                                    if (granted) scope.launch { appState.scanLocalLibrary(context) }
+                                    else permLauncher.launch(permissionsToRequest)
                                 }
                             }
                             .padding(horizontal = 24.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (granted) "Scan Phone Videos" else "Allow Video Access & Scan",
+                            text = if (activeFilter == LibraryFilter.DRIVE)
+                                (if (appState.hasDriveCredentials) "Scan Google Drive" else "Configure Google Drive")
+                            else
+                                (if (granted) "Scan Phone Videos" else "Allow Video Access & Scan"),
                             color = Color.White,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                         )
@@ -222,11 +299,11 @@ fun LibraryScreen(
                 }
             }
         } else {
-            val tvShows = remember(appState.localLibraryTitles) {
-                appState.localLibraryTitles.filter { it.category.equals("TV Show", ignoreCase = true) }
+            val tvShows = remember(visibleTitles) {
+                visibleTitles.filter { it.category.equals("TV Show", ignoreCase = true) }
             }
-            val movies = remember(appState.localLibraryTitles) {
-                appState.localLibraryTitles.filter { !it.category.equals("TV Show", ignoreCase = true) }
+            val movies = remember(visibleTitles) {
+                visibleTitles.filter { !it.category.equals("TV Show", ignoreCase = true) }
             }
 
             LazyVerticalGrid(
@@ -254,9 +331,7 @@ fun LibraryScreen(
                         PosterCarouselCard(
                             item = item,
                             onClick = { onSelectTitle(item) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(2f / 3f)
+                            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                         )
                     }
                 }
@@ -273,9 +348,7 @@ fun LibraryScreen(
                         PosterCarouselCard(
                             item = item,
                             onClick = { onSelectTitle(item) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(2f / 3f)
+                            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                         )
                     }
                 }

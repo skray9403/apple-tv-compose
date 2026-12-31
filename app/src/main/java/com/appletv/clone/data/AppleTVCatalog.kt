@@ -85,7 +85,8 @@ data class MediaTitle(
     val letterboxdWatchedDate: String? = null,
     val logoUrl: String? = null,
     val localUri: String? = null,
-    val fileName: String? = null
+    val fileName: String? = null,
+    val sourceType: String = "LOCAL"
 )
 
 @Immutable
@@ -217,6 +218,11 @@ class AppleTVAppState {
     var localLibraryTitles by mutableStateOf<List<MediaTitle>>(emptyList())
     var isScanningLibrary by mutableStateOf(false)
     var libraryScanStatus by mutableStateOf("")
+    var driveLibraryTitles by mutableStateOf<List<MediaTitle>>(emptyList())
+    var isScanningDrive by mutableStateOf(false)
+    var driveScanStatus by mutableStateOf("Not connected")
+    var driveFolderId by mutableStateOf("")
+    var hasDriveCredentials by mutableStateOf(false)
 
     suspend fun loadLocalLibraryCache(context: Context) {
         val cached = LibraryCache.load(context)
@@ -262,6 +268,41 @@ class AppleTVAppState {
     fun loadBackendPrefs(context: Context) {
         tmdbApiKeyOverride = BackendPreferences.loadTmdbKey(context)
         letterboxdUsername = BackendPreferences.loadLetterboxdUsername(context)
+        driveFolderId = BackendPreferences.loadDriveFolderId(context)
+        hasDriveCredentials = BackendPreferences.loadDriveAccessToken(context).isNotBlank() ||
+            (BackendPreferences.loadDriveRefreshToken(context).isNotBlank() && BackendPreferences.loadDriveClientId(context).isNotBlank())
+    }
+
+    suspend fun loadDriveLibraryCache(context: Context) {
+        val cached = LibraryCache.load(context, "drive_library_cache.json")
+        if (cached.isNotEmpty()) {
+            driveLibraryTitles = cached
+            driveScanStatus = "${cached.size} Drive titles loaded from cache"
+        }
+    }
+
+    suspend fun scanDriveLibrary(context: Context) {
+        if (isScanningDrive) return
+        isScanningDrive = true
+        try {
+            GoogleDriveRepository.scanAndMatch(
+                context = context,
+                tmdbApiKey = effectiveTmdbKey,
+                folderId = driveFolderId,
+                onProgress = { msg -> driveScanStatus = msg }
+            ).fold(
+                onSuccess = { scanned ->
+                    driveLibraryTitles = scanned
+                    LibraryCache.save(context, scanned, "drive_library_cache.json")
+                    driveScanStatus = if (scanned.isEmpty()) "No Drive videos found" else "Synced ${scanned.size} Google Drive titles"
+                },
+                onFailure = { err ->
+                    driveScanStatus = "Drive error: ${err.message ?: "check token"}"
+                }
+            )
+        } finally {
+            isScanningDrive = false
+        }
     }
 
     suspend fun syncBackend(context: Context) {

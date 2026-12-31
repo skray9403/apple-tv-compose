@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
             val appState = remember { AppleTVAppState().apply { loadBackendPrefs(this@MainActivity) } }
             LaunchedEffect(Unit) {
                 appState.loadLocalLibraryCache(this@MainActivity)
+                appState.loadDriveLibraryCache(this@MainActivity)
                 appState.syncBackend(this@MainActivity)
             }
             val zoomRegistry = remember { ZoomBoundsRegistry() }

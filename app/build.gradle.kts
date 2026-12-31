@@ -70,5 +70,6 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    implementation(libs.play.services.auth)
     debugImplementation(libs.androidx.ui.tooling)
 }

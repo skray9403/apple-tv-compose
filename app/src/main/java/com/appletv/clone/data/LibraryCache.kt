@@ -16,7 +16,7 @@ import java.io.File
 object LibraryCache {
     private const val CACHE_FILE = "library_cache.json"
 
-    suspend fun save(context: Context, titles: List<MediaTitle>) = withContext(Dispatchers.IO) {
+    suspend fun save(context: Context, titles: List<MediaTitle>, cacheName: String = CACHE_FILE) = withContext(Dispatchers.IO) {
         runCatching {
             val arr = JSONArray()
             titles.forEach { t ->
@@ -42,6 +42,7 @@ object LibraryCache {
                     put("logoUrl", t.logoUrl ?: "")
                     put("localUri", t.localUri ?: "")
                     put("fileName", t.fileName ?: "")
+                    put("sourceType", t.sourceType)
                     put("badges", JSONArray(t.badges))
                     val eps = JSONArray()
                     t.episodes.forEach { e ->
@@ -63,16 +64,16 @@ object LibraryCache {
                 }
                 arr.put(obj)
             }
-            val tmp = File(context.filesDir, "$CACHE_FILE.tmp")
-            val dst = File(context.filesDir, CACHE_FILE)
+            val tmp = File(context.filesDir, "$cacheName.tmp")
+            val dst = File(context.filesDir, cacheName)
             tmp.writeText(arr.toString(), Charsets.UTF_8)
             tmp.renameTo(dst)
         }
     }
 
-    suspend fun load(context: Context): List<MediaTitle> = withContext(Dispatchers.IO) {
+    suspend fun load(context: Context, cacheName: String = CACHE_FILE): List<MediaTitle> = withContext(Dispatchers.IO) {
         runCatching {
-            val file = File(context.filesDir, CACHE_FILE)
+            val file = File(context.filesDir, cacheName)
             if (!file.exists()) return@runCatching emptyList()
             val arr = JSONArray(file.readText(Charsets.UTF_8))
             buildList {
@@ -136,7 +137,8 @@ object LibraryCache {
                             backdropUrl = o.optString("backdropUrl").takeIf { it.isNotBlank() },
                             logoUrl = o.optString("logoUrl").takeIf { it.isNotBlank() },
                             localUri = o.optString("localUri").takeIf { it.isNotBlank() },
-                            fileName = o.optString("fileName").takeIf { it.isNotBlank() }
+                            fileName = o.optString("fileName").takeIf { it.isNotBlank() },
+                            sourceType = o.optString("sourceType", "LOCAL")
                         )
                     )
                 }

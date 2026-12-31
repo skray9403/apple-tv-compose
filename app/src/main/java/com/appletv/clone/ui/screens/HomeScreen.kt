@@ -270,6 +270,19 @@ fun HomeScreen(
                     }
                     Spacer(Modifier.height(26.dp))
                 }
+                if (appState.driveLibraryTitles.isNotEmpty()) {
+                    ShelfHeader(title = "Google Drive", onClick = { onOpenSeeAll("Google Drive", appState.driveLibraryTitles, false) })
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                    ) {
+                        items(appState.driveLibraryTitles, key = { "drv_${it.id}" }) { item ->
+                            PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+                        }
+                    }
+                    Spacer(Modifier.height(26.dp))
+                }
                 ShelfHeader(title = "Continue Watching on Apple TV", onClick = { onOpenSeeAll("Continue Watching on Apple TV", AppleTVCatalog.continueWatching, true) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(

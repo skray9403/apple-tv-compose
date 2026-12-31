@@ -53,12 +53,14 @@ fun WatchlistScreen(
 
     val allKnown = remember(
         appState.localLibraryTitles,
+        appState.driveLibraryTitles,
         appState.tmdbHeroTitles,
         appState.tmdbTrendingTitles,
         appState.tmdbNewReleases,
         appState.letterboxdDiaryTitles
     ) {
         (appState.localLibraryTitles +
+            appState.driveLibraryTitles +
             appState.tmdbHeroTitles +
             appState.tmdbTrendingTitles +
             appState.tmdbNewReleases +

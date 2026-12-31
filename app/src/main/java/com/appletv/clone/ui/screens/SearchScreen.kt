@@ -104,8 +104,8 @@ fun SearchScreen(
         }
     }
 
-    val catalogPool = remember(appState.localLibraryTitles, appState.tmdbTrendingTitles, appState.tmdbNewReleases, appState.letterboxdDiaryTitles) {
-        (appState.localLibraryTitles + appState.tmdbTrendingTitles + appState.tmdbNewReleases + appState.letterboxdDiaryTitles + AppleTVCatalog.allTitles)
+    val catalogPool = remember(appState.localLibraryTitles, appState.driveLibraryTitles, appState.tmdbTrendingTitles, appState.tmdbNewReleases, appState.letterboxdDiaryTitles) {
+        (appState.localLibraryTitles + appState.driveLibraryTitles + appState.tmdbTrendingTitles + appState.tmdbNewReleases + appState.letterboxdDiaryTitles + AppleTVCatalog.allTitles)
             .distinctBy { it.id }
     }
 

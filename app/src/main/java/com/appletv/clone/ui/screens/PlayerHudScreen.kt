@@ -1,20 +1,25 @@
 package com.appletv.clone.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.Color as AndroidColor
+import android.media.audiofx.LoudnessEnhancer
+import android.net.Uri
+import android.os.Build
+import android.view.WindowManager
 import androidx.annotation.DrawableRes
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,27 +27,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import android.app.Activity
-import android.content.pm.ActivityInfo
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,28 +47,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
 import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVAppState
-import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.data.EpisodeItem
+import com.appletv.clone.data.GoogleDriveRepository
 import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.player.HdrHeadroomController
+import com.appletv.clone.player.RefreshRateMatcher
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
-import com.appletv.clone.ui.components.ContinueWatchingCard
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
-import com.appletv.clone.ui.theme.AppleTVDimensions
 import com.appletv.clone.ui.theme.AppleTVRadii
-import com.appletv.clone.ui.theme.LocalAppleTVColors
 import kotlinx.coroutines.delay
 
-private enum class PlayerDrawerTab { NONE, INFO, CONTINUE_WATCHING }
-private enum class PlayerSheetType { NONE, AUDIO, SUBTITLES }
-
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(UnstableApi::class)
 @Composable
 fun PlayerHudScreen(
     title: MediaTitle,
@@ -80,31 +85,191 @@ fun PlayerHudScreen(
     onExit: () -> Unit,
     onSwitchTitle: (MediaTitle) -> Unit
 ) {
-    val colors = LocalAppleTVColors.current
     val context = LocalContext.current
+    val activity = context as? Activity
+    val mediaUriString = episode?.localUri ?: title.localUri
+    val hasPlayableMedia = !mediaUriString.isNullOrBlank()
+    val isDriveStream = remember(mediaUriString) {
+        mediaUriString?.startsWith("https://www.googleapis.com/drive/v3/files/") == true
+    }
+    val isHdrContent = remember(title.badges) {
+        title.badges.any { it.contains("HDR", ignoreCase = true) || it.contains("Vision", ignoreCase = true) }
+    }
+
+    // Ported Pixel 8a HDR Headroom Controller & Dialogue Boost state
+    val hdrController = remember { HdrHeadroomController() }
+    var hdrLockEnabled by remember { mutableStateOf(isHdrContent) }
+    var dialogueBoostEnabled by remember { mutableStateOf(true) }
+    var cadenceLockEnabled by remember { mutableStateOf(true) }
+    var detectedVideoFps by remember { mutableFloatStateOf(0f) }
+
+    // Snapshot & restore Window orientation, brightness, and display mode cleanly
     DisposableEffect(Unit) {
-        val activity = context as? Activity
+        val window = activity?.window
         val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val prevBrightness = window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        val prevModeId = window?.attributes?.preferredDisplayModeId ?: 0
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             activity?.requestedOrientation = prevOrientation
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window?.attributes?.let { lp ->
+                lp.screenBrightness = prevBrightness
+                lp.preferredDisplayModeId = prevModeId
+                window.attributes = lp
+            }
         }
     }
-    val totalSeconds = remember(episode) { (episode?.durationMin ?: 52) * 60 }
-    var positionSeconds by remember(title.id, episode?.id) {
-        mutableIntStateOf((totalSeconds * (episode?.progress ?: 0f)).toInt())
+
+    // Apply Pixel 8a HDR Headroom sweet-spot brightness when HDR lock is active
+    LaunchedEffect(hdrLockEnabled, isHdrContent) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val lp = window.attributes
+        lp.screenBrightness = if (hdrLockEnabled) {
+            hdrController.sliderPercentToScreenBrightness(HdrHeadroomController.HDR_SWEET_SPOT_PERCENTAGE)
+        } else {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        window.attributes = lp
     }
+
+    // Apply 120 Hz Cadence Lock using ported RefreshRateMatcher
+    LaunchedEffect(cadenceLockEnabled, detectedVideoFps) {
+        if (!cadenceLockEnabled || detectedVideoFps <= 0f) return@LaunchedEffect
+        val window = activity?.window ?: return@LaunchedEffect
+        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) activity.display else @Suppress("DEPRECATION") activity.windowManager.defaultDisplay
+        if (display != null) {
+            val active = display.mode
+            val activeOpt = RefreshRateMatcher.ModeOption(active.modeId, active.physicalWidth, active.physicalHeight, active.refreshRate)
+            val allOpts = display.supportedModes.map {
+                RefreshRateMatcher.ModeOption(it.modeId, it.physicalWidth, it.physicalHeight, it.refreshRate)
+            }
+            val best = RefreshRateMatcher.selectBestMode(detectedVideoFps, activeOpt, allOpts)
+            if (best != null && best.modeId != window.attributes.preferredDisplayModeId) {
+                val lp = window.attributes
+                lp.preferredDisplayModeId = best.modeId
+                window.attributes = lp
+            }
+        }
+    }
+
+    // Resolve valid Google Drive Bearer token asynchronously when streaming from Drive
+    var resolvedDriveToken by remember(mediaUriString) { mutableStateOf<String?>(null) }
+    LaunchedEffect(mediaUriString, isDriveStream) {
+        if (isDriveStream) {
+            resolvedDriveToken = GoogleDriveRepository.resolveValidAccessToken(context).getOrNull()
+        }
+    }
+
+    // Media3 ExoPlayer (local content:// OR Google Drive Bearer/Range HTTP stream)
     var isPlaying by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
     var hudVisible by remember { mutableStateOf(true) }
-    var activeDrawer by remember { mutableStateOf(PlayerDrawerTab.NONE) }
-    var activeSheet by remember { mutableStateOf(PlayerSheetType.NONE) }
+    var positionMs by remember(title.id, episode?.id) { mutableLongStateOf(0L) }
+    var durationMs by remember(title.id, episode?.id) { mutableLongStateOf(((episode?.durationMin ?: 52) * 60_000L)) }
+    var audioSessionId by remember { mutableIntStateOf(C.AUDIO_SESSION_ID_UNSET) }
 
-    LaunchedEffect(isPlaying, totalSeconds) {
-        while (isPlaying && positionSeconds < totalSeconds) {
-            delay(1000)
-            positionSeconds = (positionSeconds + 1).coerceAtMost(totalSeconds)
+    val exoPlayer = remember(mediaUriString, isDriveStream, resolvedDriveToken) {
+        if (!hasPlayableMedia) null
+        else if (isDriveStream && resolvedDriveToken.isNullOrBlank()) null
+        else if (isDriveStream) {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(mapOf("Authorization" to "Bearer ${resolvedDriveToken.orEmpty()}"))
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .build().apply {
+                    setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
+                    prepare()
+                    playWhenReady = true
+                }
+        } else {
+            ExoPlayer.Builder(context).build().apply {
+                setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
+                prepare()
+                playWhenReady = true
+            }
         }
+    }
+
+    DisposableEffect(exoPlayer) {
+        val player = exoPlayer ?: return@DisposableEffect onDispose { }
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+            override fun onAudioSessionIdChanged(sessionId: Int) {
+                audioSessionId = sessionId
+            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                val fps = player.videoFormat?.frameRate ?: 0f
+                if (fps > 0f) detectedVideoFps = fps
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    // Safe LoudnessEnhancer bound strictly inside onAudioSessionIdChanged
+    DisposableEffect(audioSessionId, dialogueBoostEnabled) {
+        val enhancer = if (dialogueBoostEnabled && audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
+            runCatching {
+                LoudnessEnhancer(audioSessionId).apply {
+                    setTargetGain(HdrHeadroomController.computeEffectiveEnhancerGainMb(0, true))
+                    enabled = true
+                }
+            }.getOrNull()
+        } else null
+        onDispose {
+            runCatching { enhancer?.release() }
+        }
+    }
+
+    LaunchedEffect(exoPlayer, isPlaying) {
+        while (true) {
+            if (exoPlayer != null) {
+                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val d = exoPlayer.duration
+                if (d > 0L) durationMs = d
+            } else if (isPlaying && positionMs < durationMs) {
+                positionMs = (positionMs + 1000L).coerceAtMost(durationMs)
+            }
+            delay(500)
+        }
+    }
+
+    fun launchExternalNextPlayer() {
+        val uriStr = mediaUriString ?: return
+        exoPlayer?.pause()
+        activity?.window?.attributes?.let { lp ->
+            lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            lp.preferredDisplayModeId = 0
+            activity.window.attributes = lp
+        }
+        val uri = Uri.parse(uriStr)
+        val authHeaders = if (isDriveStream && !resolvedDriveToken.isNullOrBlank()) {
+            arrayOf("Authorization", "Bearer ${resolvedDriveToken.orEmpty()}")
+        } else null
+        val packages = listOf("dev.anilbeesetti.nextplayer.debug", "dev.anilbeesetti.nextplayer")
+        for (pkg in packages) {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "video/*")
+                setPackage(pkg)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (authHeaders != null) putExtra("headers", authHeaders)
+            }
+            if (runCatching { context.startActivity(intent) }.isSuccess) return
+        }
+        val fallback = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "video/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (authHeaders != null) putExtra("headers", authHeaders)
+        }
+        runCatching { context.startActivity(Intent.createChooser(fallback, "Play Video With")) }
     }
 
     Box(
@@ -114,20 +279,48 @@ fun PlayerHudScreen(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
-            ) {
-                if (activeDrawer != PlayerDrawerTab.NONE) {
-                    activeDrawer = PlayerDrawerTab.NONE
-                } else {
-                    hudVisible = !hudVisible
-                }
-            }
+            ) { hudVisible = !hudVisible }
     ) {
-        CinematicArtworkCanvas(
-            primary = title.artPrimary.copy(alpha = 0.45f),
-            secondary = Color.Black,
-            highlight = title.artHighlight.copy(alpha = 0.35f),
-            modifier = Modifier.fillMaxSize()
-        )
+        if (exoPlayer != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        player = exoPlayer
+                        val subFg = if (isHdrContent) {
+                            HdrHeadroomController.dimHdrSubtitleColor(AndroidColor.WHITE)
+                        } else {
+                            AndroidColor.WHITE
+                        }
+                        subtitleView?.setStyle(
+                            CaptionStyleCompat(
+                                subFg,
+                                AndroidColor.TRANSPARENT,
+                                AndroidColor.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                                AndroidColor.BLACK,
+                                null
+                            )
+                        )
+                    }
+                },
+                update = { view -> view.player = exoPlayer },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            CinematicArtworkCanvas(
+                primary = title.artPrimary,
+                secondary = title.artSecondary,
+                highlight = title.artHighlight,
+                modifier = Modifier.fillMaxSize(),
+                imageUrl = title.backdropUrl ?: title.posterUrl
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f))
+            )
+        }
 
         AnimatedVisibility(
             visible = hudVisible,
@@ -141,368 +334,211 @@ fun PlayerHudScreen(
                     .background(Color.Black.copy(alpha = 0.38f))
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
             ) {
-                // Top Circular Controls Row (Exit, PiP | Cast, Share, Mute)
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PlayerCircleButton(R.drawable.ic_player_exit, "Exit", 48.dp, 20.dp, onClick = onExit)
-                        PlayerCircleButton(R.drawable.ic_sf_pip_enter, "Picture-in-picture", 48.dp, 20.dp, onClick = {})
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PlayerCircleButton(R.drawable.ic_sf_cast, "Cast", 48.dp, 20.dp, onClick = { appState.showCastSheet = true })
-                        PlayerCircleButton(R.drawable.ic_sf_share, "Share", 48.dp, 20.dp, onClick = {})
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         PlayerCircleButton(
-                            iconRes = if (isMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high,
-                            desc = if (isMuted) "Muted" else "Audio",
-                            size = 48.dp,
-                            iconSize = 20.dp,
-                            onClick = { isMuted = !isMuted }
+                            iconRes = R.drawable.ic_player_exit,
+                            contentDescription = "Close",
+                            onClick = onExit
                         )
+                        Column {
+                            Text(
+                                text = title.title,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Text(
+                                text = episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${it.title}" }
+                                    ?: when {
+                                        isDriveStream -> "Google Drive · ${title.fileName ?: "Stream"}"
+                                        hasPlayableMedia -> title.fileName ?: "Local Video"
+                                        else -> "Preview Mode (Scan local or Drive file to play)"
+                                    },
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HudTogglePill(
+                            label = if (hdrLockEnabled) "HDR Lock On" else "HDR Lock",
+                            active = hdrLockEnabled,
+                            onClick = { hdrLockEnabled = !hdrLockEnabled }
+                        )
+                        HudTogglePill(
+                            label = if (dialogueBoostEnabled) "Dialogue +" else "Dialogue",
+                            active = dialogueBoostEnabled,
+                            onClick = { dialogueBoostEnabled = !dialogueBoostEnabled }
+                        )
+                        if (hasPlayableMedia) {
+                            HudTogglePill(
+                                label = "Next Player",
+                                active = true,
+                                onClick = { launchExternalNextPlayer() }
+                            )
+                        }
                     }
                 }
 
-                // Center Transport Cluster (Rewind 10s · Pause/Play · Forward 10s)
                 Row(
                     modifier = Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(32.dp)
+                    horizontalArrangement = Arrangement.spacedBy(36.dp)
                 ) {
                     PlayerCircleButton(
                         iconRes = R.drawable.ic_player_rewind,
-                        desc = "Go back 10 seconds",
-                        size = 58.dp,
-                        iconSize = 30.dp,
-                        onClick = { positionSeconds = (positionSeconds - 10).coerceAtLeast(0) }
+                        contentDescription = "Rewind 10s",
+                        size = 52.dp,
+                        onClick = {
+                            val target = (positionMs - 10_000L).coerceAtLeast(0L)
+                            exoPlayer?.seekTo(target)
+                            positionMs = target
+                        }
                     )
                     PlayerCircleButton(
                         iconRes = if (isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                        desc = if (isPlaying) "Pause" else "Play",
-                        size = 72.dp,
-                        iconSize = 40.dp,
-                        onClick = { isPlaying = !isPlaying }
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        size = 64.dp,
+                        onClick = {
+                            if (exoPlayer != null) {
+                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            } else {
+                                isPlaying = !isPlaying
+                            }
+                        }
                     )
                     PlayerCircleButton(
                         iconRes = R.drawable.ic_player_forward,
-                        desc = "Go forward 10 seconds",
-                        size = 58.dp,
-                        iconSize = 30.dp,
-                        onClick = { positionSeconds = (positionSeconds + 10).coerceAtMost(totalSeconds) }
+                        contentDescription = "Forward 10s",
+                        size = 52.dp,
+                        onClick = {
+                            val target = (positionMs + 10_000L).coerceAtMost(durationMs)
+                            exoPlayer?.seekTo(target)
+                            positionMs = target
+                        }
                     )
                 }
 
-                // Bottom Title + Audio/Subtitles icons + Scrubber + Info/Continue Watching
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 14.dp)
                 ) {
+                    Slider(
+                        value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                        onValueChange = { frac ->
+                            val target = (durationMs * frac).toLong()
+                            exoPlayer?.seekTo(target)
+                            positionMs = target
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = formatMs(positionMs),
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PlayerCircleButton(
+                                iconRes = if (isMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high,
+                                contentDescription = "Mute",
+                                size = 38.dp,
+                                onClick = {
+                                    isMuted = !isMuted
+                                    exoPlayer?.volume = if (isMuted) 0f else 1f
+                                }
+                            )
                             Text(
-                                text = episode?.title ?: title.genre,
-                                color = Color.White.copy(alpha = 0.72f),
+                                text = "-${formatMs((durationMs - positionMs).coerceAtLeast(0L))}",
+                                color = Color.White.copy(alpha = 0.85f),
                                 style = MaterialTheme.typography.labelMedium
                             )
-                            Text(
-                                text = title.title,
-                                color = Color.White,
-                                style = MaterialTheme.typography.headlineSmall
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PlayerCircleButton(
-                                iconRes = R.drawable.ic_player_language,
-                                desc = "Audio: ${appState.playerAudioTrack} selected",
-                                size = 48.dp,
-                                iconSize = 20.dp,
-                                onClick = { activeSheet = PlayerSheetType.AUDIO }
-                            )
-                            PlayerCircleButton(
-                                iconRes = R.drawable.ic_player_subtitles,
-                                desc = "Subtitles: ${appState.playerSubtitleLanguage} selected",
-                                size = 48.dp,
-                                iconSize = 20.dp,
-                                onClick = { activeSheet = PlayerSheetType.SUBTITLES }
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = formatClock(positionSeconds),
-                            color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        Slider(
-                            value = positionSeconds.toFloat(),
-                            onValueChange = { positionSeconds = it.toInt() },
-                            valueRange = 0f..totalSeconds.toFloat(),
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = Color.White,
-                                inactiveTrackColor = Color(0xFF272729)
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "-${formatClock(totalSeconds - positionSeconds)}",
-                            color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DrawerPillButton(
-                            label = "Info",
-                            selected = activeDrawer == PlayerDrawerTab.INFO,
-                            onClick = {
-                                activeDrawer = if (activeDrawer == PlayerDrawerTab.INFO) PlayerDrawerTab.NONE else PlayerDrawerTab.INFO
-                            }
-                        )
-                        DrawerPillButton(
-                            label = "Continue Watching",
-                            selected = activeDrawer == PlayerDrawerTab.CONTINUE_WATCHING,
-                            onClick = {
-                                activeDrawer = if (activeDrawer == PlayerDrawerTab.CONTINUE_WATCHING) PlayerDrawerTab.NONE else PlayerDrawerTab.CONTINUE_WATCHING
-                            }
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = activeDrawer != PlayerDrawerTab.NONE,
-                        enter = slideInVertically(AppleTVMotion.softSheetSpring()) { it / 2 } + fadeIn(AppleTVMotion.quickTween()),
-                        exit = slideOutVertically(AppleTVMotion.quickTween()) { it / 2 } + fadeOut(AppleTVMotion.quickTween())
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp)
-                                .clip(AppleTVRadii.GroupedCard)
-                                .background(Color(0xE61C1C1E))
-                                .padding(16.dp)
-                        ) {
-                            when (activeDrawer) {
-                                PlayerDrawerTab.INFO -> {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            text = "${title.title} · ${title.year} · ${title.rating}",
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                        Text(
-                                            text = episode?.synopsis ?: title.synopsis,
-                                            color = Color.White.copy(alpha = 0.8f),
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                }
-                                PlayerDrawerTab.CONTINUE_WATCHING -> {
-                                    LazyRow(
-                                        contentPadding = PaddingValues(end = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        items(AppleTVCatalog.continueWatching, key = { "pl_${it.id}" }) { item ->
-                                            ContinueWatchingCard(
-                                                item = item,
-                                                onClick = {
-                                                    activeDrawer = PlayerDrawerTab.NONE
-                                                    onSwitchTitle(item)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                                PlayerDrawerTab.NONE -> Unit
-                            }
                         }
                     }
                 }
-            }
-        }
-    }
-
-    if (activeSheet == PlayerSheetType.AUDIO) {
-        val tracks = listOf("Original: English", "Original: English AD")
-        val audioSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { activeSheet = PlayerSheetType.NONE },
-            sheetState = audioSheetState,
-            sheetMaxWidth = Dp.Unspecified,
-            containerColor = colors.surfaceElevated,
-            shape = AppleTVRadii.SheetTop
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 48.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    "Audio",
-                    color = colors.primaryText,
-                    style = MaterialTheme.typography.titleLarge,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
-                tracks.forEach { track ->
-                    PlayerSheetOptionRow(
-                        title = track,
-                        selected = appState.playerAudioTrack == track,
-                        onClick = {
-                            appState.playerAudioTrack = track
-                            activeSheet = PlayerSheetType.NONE
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-    if (activeSheet == PlayerSheetType.SUBTITLES) {
-        val subSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { activeSheet = PlayerSheetType.NONE },
-            sheetState = subSheetState,
-            sheetMaxWidth = Dp.Unspecified,
-            containerColor = colors.surfaceElevated,
-            shape = AppleTVRadii.SheetTop
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 48.dp)
-                    .padding(bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    "Subtitles",
-                    color = colors.primaryText,
-                    style = MaterialTheme.typography.titleLarge,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
-                listOf("On (Mute)", "Off").forEach { mode ->
-                    PlayerSheetOptionRow(
-                        title = mode,
-                        selected = appState.playerSubtitleMode == mode,
-                        onClick = {
-                            appState.playerSubtitleMode = mode
-                            activeSheet = PlayerSheetType.NONE
-                        }
-                    )
-                }
-                PlayerSheetOptionRow(
-                    title = "Language",
-                    subtitle = appState.playerSubtitleLanguage,
-                    selected = false,
-                    onClick = {
-                        appState.playerSubtitleLanguage = if (appState.playerSubtitleLanguage == "English SDH") "English (CC)" else "English SDH"
-                        activeSheet = PlayerSheetType.NONE
-                    }
-                )
             }
         }
     }
 }
 
 @Composable
-private fun PlayerSheetOptionRow(
-    title: String,
-    subtitle: String? = null,
-    selected: Boolean,
+private fun HudTogglePill(
+    label: String,
+    active: Boolean,
     onClick: () -> Unit
 ) {
-    val colors = LocalAppleTVColors.current
-    Row(
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(AppleTVRadii.Small)
+            .height(32.dp)
+            .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+            .clip(AppleTVRadii.Pill)
+            .background(if (active) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.18f))
             .clickable { onClick() }
-            .padding(vertical = 12.dp, horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(modifier = Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
-            if (selected) {
-                Icon(painterResource(R.drawable.ic_sf_checkmark), contentDescription = "Selected", tint = colors.accentBlue, modifier = Modifier.size(18.dp))
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
-            if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
-            }
-        }
+        Text(
+            text = label,
+            color = if (active) Color.Black else Color.White,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+        )
     }
 }
 
 @Composable
 private fun PlayerCircleButton(
     @DrawableRes iconRes: Int,
-    desc: String,
-    size: Dp,
-    iconSize: Dp,
+    contentDescription: String,
+    size: Dp = 42.dp,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .size(size)
-            .applePressScale(0.92f)
+            .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
             .clip(CircleShape)
-            .background(Color(0x99272729))
+            .background(Color.Black.copy(alpha = 0.45f))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(painter = painterResource(iconRes), contentDescription = desc, tint = Color.White, modifier = Modifier.size(iconSize))
-    }
-}
-
-@Composable
-private fun DrawerPillButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
-            .clip(AppleTVRadii.Pill)
-            .background(if (selected) Color.White else Color(0x99272729))
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (selected) Color.Black else Color.White,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(size * 0.48f)
         )
     }
 }
 
-private fun formatClock(seconds: Int): String {
-    val s = seconds.coerceAtLeast(0)
-    val h = s / 3600
-    val m = (s % 3600) / 60
-    val rem = s % 60
-    return if (h > 0) "$h:${m.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}"
-    else "${m.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}"
+private fun formatMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
 }

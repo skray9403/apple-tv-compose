@@ -42,7 +42,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import com.appletv.clone.data.BackendPreferences
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.launch
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
@@ -503,6 +510,30 @@ fun DataSourcesSubPage(
 
     var tmdbInput by remember { mutableStateOf(appState.tmdbApiKeyOverride) }
     var lbInput by remember { mutableStateOf(appState.letterboxdUsername) }
+    var driveTokenInput by remember { mutableStateOf(BackendPreferences.loadDriveAccessToken(context)) }
+    var driveClientIdInput by remember { mutableStateOf(BackendPreferences.loadDriveClientId(context)) }
+    var driveClientSecretInput by remember { mutableStateOf(BackendPreferences.loadDriveClientSecret(context)) }
+    var driveRefreshInput by remember { mutableStateOf(BackendPreferences.loadDriveRefreshToken(context)) }
+    var driveFolderInput by remember { mutableStateOf(BackendPreferences.loadDriveFolderId(context)) }
+
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK && res.data != null) {
+            runCatching {
+                val authRes = Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(res.data)
+                val tok = authRes.accessToken.orEmpty()
+                if (tok.isNotBlank()) {
+                    driveTokenInput = tok
+                    BackendPreferences.saveDriveAccessToken(context, tok, System.currentTimeMillis() + 3300_000L)
+                    appState.loadBackendPrefs(context)
+                    scope.launch { appState.scanDriveLibrary(context) }
+                }
+            }.onFailure { err ->
+                appState.driveScanStatus = "Sign-in error: ${err.message}"
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -625,6 +656,166 @@ fun DataSourcesSubPage(
                 }
             }
 
+            item(key = "drive_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("GOOGLE DRIVE VIDEO LIBRARY")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Sign in with Google Drive (drive.readonly) or paste an OAuth/rclone Access Token or Refresh Token to scan & stream 4K/HDR videos directly.",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF1A73E8))
+                                .clickable {
+                                    val req = AuthorizationRequest.builder()
+                                        .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.readonly")))
+                                        .build()
+                                    Identity.getAuthorizationClient(context)
+                                        .authorize(req)
+                                        .addOnSuccessListener { authResult ->
+                                            if (authResult.hasResolution()) {
+                                                val pi = authResult.pendingIntent
+                                                if (pi != null) {
+                                                    driveAuthLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                                                }
+                                            } else {
+                                                val tok = authResult.accessToken.orEmpty()
+                                                if (tok.isNotBlank()) {
+                                                    driveTokenInput = tok
+                                                    BackendPreferences.saveDriveAccessToken(context, tok, System.currentTimeMillis() + 3300_000L)
+                                                    appState.loadBackendPrefs(context)
+                                                    scope.launch { appState.scanDriveLibrary(context) }
+                                                }
+                                            }
+                                        }
+                                        .addOnFailureListener { err ->
+                                            appState.driveScanStatus = "Google Sign-In needs Cloud OAuth SHA-1, or paste token below (${err.message})"
+                                        }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Sign in with Google Drive",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (driveTokenInput.isEmpty()) {
+                                Text("Bearer Access Token (optional if Refresh Token set)", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = driveTokenInput,
+                                onValueChange = { driveTokenInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (driveRefreshInput.isEmpty()) {
+                                Text("OAuth Refresh Token (optional, auto-refreshes)", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = driveRefreshInput,
+                                onValueChange = { driveRefreshInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (driveClientIdInput.isEmpty()) {
+                                Text("OAuth Client ID (only needed for Refresh Token)", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = driveClientIdInput,
+                                onValueChange = { driveClientIdInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (driveClientSecretInput.isEmpty()) {
+                                Text("OAuth Client Secret (optional)", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = driveClientSecretInput,
+                                onValueChange = { driveClientSecretInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (driveFolderInput.isEmpty()) {
+                                Text("Drive Folder ID (optional — blank scans all videos)", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = driveFolderInput,
+                                onValueChange = { driveFolderInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Text(
+                            text = "Drive Status: ${appState.driveScanStatus}",
+                            color = Color(0xFF4285F4),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
             item(key = "save_sync_btn") {
                 Box(
                     modifier = Modifier
@@ -632,16 +823,29 @@ fun DataSourcesSubPage(
                         .height(50.dp)
                         .clip(AppleTVRadii.GroupedCard)
                         .background(colors.accentBlue)
-                        .clickable(enabled = !appState.isSyncingBackend) {
+                        .clickable(enabled = !appState.isSyncingBackend && !appState.isScanningDrive) {
                             BackendPreferences.saveTmdbKey(context, tmdbInput)
                             BackendPreferences.saveLetterboxdUsername(context, lbInput)
+                            BackendPreferences.saveDriveConfig(
+                                context = context,
+                                accessToken = driveTokenInput,
+                                clientId = driveClientIdInput,
+                                clientSecret = driveClientSecretInput,
+                                refreshToken = driveRefreshInput,
+                                folderId = driveFolderInput
+                            )
                             appState.loadBackendPrefs(context)
-                            scope.launch { appState.syncBackend(context) }
+                            scope.launch {
+                                appState.syncBackend(context)
+                                if (appState.hasDriveCredentials) {
+                                    appState.scanDriveLibrary(context)
+                                }
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (appState.isSyncingBackend) "Syncing..." else "Save & Sync Now",
+                        text = if (appState.isSyncingBackend || appState.isScanningDrive) "Syncing..." else "Save & Sync All Sources",
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
