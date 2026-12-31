@@ -1174,7 +1174,7 @@ fun PlayerHudScreen(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable {
-                                                appState.openPlayer(title, ep)
+                                                appState.activeOverlay = com.appletv.clone.data.AppOverlay.Player(title, ep)
                                             }
                                             .padding(vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,

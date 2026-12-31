@@ -111,13 +111,13 @@ fun SearchScreen(
         appState.localLibraryTitles,
         appState.driveLibraryTitles,
         appState.stremioCatalogShelves,
-        appState.letterboxdWatchlistTitles,
+        appState.letterboxdImportedTitles,
         appState.traktWatchlistTitles
     ) {
         (appState.localLibraryTitles +
             appState.driveLibraryTitles +
             appState.stremioCatalogShelves.flatMap { it.second } +
-            appState.letterboxdWatchlistTitles +
+            appState.letterboxdImportedTitles +
             appState.traktWatchlistTitles)
             .distinctBy { it.id }
     }
