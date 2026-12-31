@@ -89,6 +89,7 @@ object FilenameParser {
         return raw
             .replace(Regex("""\[[^\]]*]"""), " ")
             .replace(Regex("""\([^)]*\)"""), " ")
+            .replace(Regex("""[()\[\]{}]"""), " ")
             .replace('.', ' ')
             .replace('_', ' ')
             .replace('-', ' ')

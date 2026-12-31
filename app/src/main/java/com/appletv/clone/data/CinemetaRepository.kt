@@ -1,5 +1,6 @@
 package com.appletv.clone.data
 
+import android.util.Log
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,8 +35,8 @@ object CinemetaRepository {
     private fun getJson(urlStr: String): JSONObject {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 8000
-            readTimeout = 10000
+            connectTimeout = 12000
+            readTimeout = 15000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "AppleTVCompose/1.0")
         }
@@ -125,7 +126,7 @@ object CinemetaRepository {
             }.getOrNull() ?: best
 
             parseMetaToMediaTitle(metaJson, isTvShow, imdbId)
-        }
+        }.onFailure { Log.w("CinemetaRepo", "matchFilename($cleanTitle) failed: ${it.message}") }
     }
 
     /**
