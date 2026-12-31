@@ -717,6 +717,7 @@ private fun RenderRouteOrTab(
         )
         is AppRoute.PersonDetail -> PersonDetailScreen(
             person = route.person,
+            appState = appState,
             onBack = onBack,
             onSelectTitle = { appState.pushRoute(AppRoute.ShowDetail(it)) }
         )

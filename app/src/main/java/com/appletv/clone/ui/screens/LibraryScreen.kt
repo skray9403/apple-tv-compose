@@ -47,6 +47,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVAppState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as rowItems
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import com.appletv.clone.data.CollectionGrouper
+import com.appletv.clone.data.MediaCollection
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.data.SettingsRoute
 import com.appletv.clone.ui.components.PosterCarouselCard
@@ -60,6 +66,7 @@ import kotlinx.coroutines.launch
 
 private enum class LibraryFilter(val label: String) { ALL("All"), PHONE("On Phone"), DRIVE("Google Drive") }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     appState: AppleTVAppState,
@@ -70,6 +77,7 @@ fun LibraryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var activeFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var activeCollection by remember { mutableStateOf<MediaCollection?>(null) }
 
     fun hasVideoPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -299,6 +307,9 @@ fun LibraryScreen(
                 }
             }
         } else {
+            val collections = remember(visibleTitles) {
+                CollectionGrouper.groupCollections(visibleTitles)
+            }
             val tvShows = remember(visibleTitles) {
                 visibleTitles.filter { it.category.equals("TV Show", ignoreCase = true) }
             }
@@ -318,6 +329,30 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap),
                 verticalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
             ) {
+                if (collections.isNotEmpty()) {
+                    item(span = { GridItemSpan(3) }, key = "hdr_collections") {
+                        Column(
+                            modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Collections (${collections.size})",
+                                color = colors.primaryText,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                            ) {
+                                rowItems(collections, key = { it.id }) { col ->
+                                    CollectionShelfCard(
+                                        collection = col,
+                                        onClick = { activeCollection = col }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 if (tvShows.isNotEmpty()) {
                     item(span = { GridItemSpan(3) }, key = "hdr_tv") {
                         Text(
@@ -349,6 +384,41 @@ fun LibraryScreen(
                             item = item,
                             onClick = { onSelectTitle(item) },
                             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    activeCollection?.let { col ->
+        ModalBottomSheet(
+            onDismissRequest = { activeCollection = null },
+            containerColor = colors.surfaceElevated,
+            shape = AppleTVRadii.SheetTop
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = col.name,
+                    color = colors.primaryText,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                ) {
+                    rowItems(col.items, key = { "col_sheet_${it.id}" }) { item ->
+                        PosterCarouselCard(
+                            item = item,
+                            onClick = {
+                                activeCollection = null
+                                onSelectTitle(item)
+                            }
                         )
                     }
                 }

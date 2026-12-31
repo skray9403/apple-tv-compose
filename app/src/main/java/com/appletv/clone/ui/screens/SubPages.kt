@@ -19,7 +19,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import com.appletv.clone.data.PersonProfile
+import com.appletv.clone.data.PersonRepository
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -152,15 +163,28 @@ fun TrailersListScreen(
     onPlayClip: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
+    val context = LocalContext.current
     Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
         SubPageTopBar(title = heading, scrollFraction = 1f, showCast = false, showShare = false, onBack = onBack)
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(clips, key = { "clip_${it.id}" }) { clip ->
+                val openClip = {
+                    val ytKey = clip.youtubeKey?.takeIf { it.isNotBlank() }
+                    if (ytKey != null) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytKey"))
+                            )
+                        }
+                    } else {
+                        onPlayClip()
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(68.dp)
-                        .clickable { onPlayClip() }
+                        .clickable { openClip() }
                         .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -174,7 +198,8 @@ fun TrailersListScreen(
                             primary = clip.accentTop,
                             secondary = clip.accentBottom,
                             highlight = Color.White.copy(alpha = 0.25f),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            imageUrl = clip.youtubeKey?.takeIf { it.isNotBlank() }?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
                         )
                     }
                     Spacer(Modifier.width(14.dp))
@@ -372,6 +397,14 @@ fun CastCrewListScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
+                        if (!member.profileUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = member.profileUrl,
+                                contentDescription = member.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -388,44 +421,225 @@ fun CastCrewListScreen(
 @Composable
 fun PersonDetailScreen(
     person: CastMember,
+    appState: AppleTVAppState,
     onBack: () -> Unit,
     onSelectTitle: (MediaTitle) -> Unit
 ) {
     val colors = LocalAppleTVColors.current
-    val shows = remember { AppleTVCatalog.allTitles.take(4) }
-    val produced = remember { AppleTVCatalog.allTitles.drop(1).take(3) }
+    var profile by remember(person.id, person.name) {
+        mutableStateOf(
+            PersonProfile(
+                name = person.name,
+                role = person.role,
+                profileUrl = person.profileUrl,
+                knownForDepartment = person.role
+            )
+        )
+    }
+    var isLoading by remember(person.id, person.name) { mutableStateOf(true) }
+    var expandBio by remember(person.id) { mutableStateOf(false) }
+
+    LaunchedEffect(person.id, person.name, appState.effectiveTmdbKey) {
+        isLoading = true
+        profile = PersonRepository.fetchPersonProfile(person, appState.effectiveTmdbKey)
+        isLoading = false
+    }
+
+    val userLibrary = remember(
+        appState.localLibraryTitles,
+        appState.driveLibraryTitles,
+        appState.enrichedDetails.size
+    ) {
+        val base = (appState.localLibraryTitles + appState.driveLibraryTitles).distinctBy { it.id }
+        base.map { appState.enrichedDetails[it.id] ?: it }
+    }
+
+    val ownedFromCredits = remember(profile.credits, userLibrary) {
+        val matched = profile.credits.mapNotNull { PersonRepository.matchInUserLibrary(it, userLibrary) }
+        val directCast = PersonRepository.findLibraryAppearances(person.name, userLibrary)
+        (directCast + matched).distinctBy { it.id }
+    }
+
+    val movieCredits = remember(profile.credits) {
+        profile.credits.filter { it.category.equals("Movie", ignoreCase = true) }
+    }
+    val tvCredits = remember(profile.credits) {
+        profile.credits.filter { !it.category.equals("Movie", ignoreCase = true) }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
-        SubPageTopBar(title = person.name, scrollFraction = 1f, showCast = false, showShare = false, onBack = onBack)
+        SubPageTopBar(title = profile.name, scrollFraction = 1f, showCast = false, showShare = false, onBack = onBack)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            item(key = "person_shows") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ShelfHeader(title = "Shows")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
-                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+            item(key = "person_header") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(112.dp)
+                            .clip(CircleShape)
+                            .background(person.accentColor)
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        items(shows, key = { "ps_${it.id}" }) { item ->
-                            PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+                        Text(
+                            text = profile.name.split(" ").take(2).mapNotNull { it.firstOrNull() }.joinToString(""),
+                            color = Color.White,
+                            fontFamily = SFProRoundedFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 30.sp
+                        )
+                        val photo = profile.profileUrl ?: person.profileUrl
+                        if (!photo.isNullOrBlank()) {
+                            AsyncImage(
+                                model = photo,
+                                contentDescription = profile.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Text(
+                        text = profile.name,
+                        color = colors.primaryText,
+                        fontFamily = SFProFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    val metaLine = listOfNotNull(
+                        profile.knownForDepartment?.takeIf { it.isNotBlank() },
+                        profile.birthday?.takeIf { it.isNotBlank() },
+                        profile.placeOfBirth?.takeIf { it.isNotBlank() }
+                    ).joinToString(" · ")
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    if (!profile.biography.isNullOrBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(AppleTVRadii.GroupedCard)
+                                .background(colors.groupedCardBg)
+                                .clickable { expandBio = !expandBio }
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = profile.biography.orEmpty(),
+                                color = colors.primaryText.copy(alpha = 0.88f),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = if (expandBio) Int.MAX_VALUE else 4,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (expandBio) "SHOW LESS" else "MORE",
+                                color = colors.accentBlue,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            )
                         }
                     }
                 }
             }
-            item(key = "person_producer") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ShelfHeader(title = "Producer")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
-                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
-                    ) {
-                        items(produced, key = { "pp_${it.id}" }) { item ->
-                            PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+
+            if (ownedFromCredits.isNotEmpty()) {
+                item(key = "person_in_library") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "In Your Library",
+                                color = colors.primaryText,
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(AppleTVRadii.Pill)
+                                    .background(Color(0xFF30D158).copy(alpha = 0.2f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${ownedFromCredits.size} READY",
+                                    color = Color(0xFF30D158),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                            horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                        ) {
+                            items(ownedFromCredits, key = { "owned_${it.id}" }) { item ->
+                                PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+                            }
                         }
                     }
+                }
+            }
+
+            if (movieCredits.isNotEmpty()) {
+                item(key = "person_movies") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ShelfHeader(title = "Movies (${movieCredits.size})")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                            horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                        ) {
+                            items(movieCredits, key = { "pm_${it.id}" }) { item ->
+                                val owned = PersonRepository.matchInUserLibrary(item, userLibrary)
+                                PosterCarouselCard(item = owned ?: item, onClick = { onSelectTitle(owned ?: item) })
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (tvCredits.isNotEmpty()) {
+                item(key = "person_tv") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ShelfHeader(title = "TV Shows (${tvCredits.size})")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                            horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                        ) {
+                            items(tvCredits, key = { "ptv_${it.id}" }) { item ->
+                                val owned = PersonRepository.matchInUserLibrary(item, userLibrary)
+                                PosterCarouselCard(item = owned ?: item, onClick = { onSelectTitle(owned ?: item) })
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!isLoading && ownedFromCredits.isEmpty() && movieCredits.isEmpty() && tvCredits.isEmpty()) {
+                item(key = "person_empty") {
+                    Text(
+                        text = "Add a TMDB API key in Plugin Hub to load full filmographies and biographies.",
+                        color = colors.secondaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 32.dp, vertical = 12.dp)
+                    )
                 }
             }
         }

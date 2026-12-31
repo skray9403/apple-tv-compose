@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVAppState
+import com.appletv.clone.data.CollectionGrouper
+import com.appletv.clone.data.MediaCollection
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.data.NavTab
 import com.appletv.clone.data.SettingsRoute
@@ -94,6 +96,11 @@ fun HomeScreen(
             ).distinctBy { it.id }.take(6)
     }
     val continueItems = appState.dynamicContinueWatchingTitles()
+    val collections = remember(appState.localLibraryTitles, appState.driveLibraryTitles) {
+        CollectionGrouper.groupCollections(
+            (appState.localLibraryTitles + appState.driveLibraryTitles).distinctBy { it.id }
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -392,6 +399,25 @@ fun HomeScreen(
                 }
             }
 
+            if (collections.isNotEmpty()) {
+                item(key = "collections_shelf") {
+                    Spacer(Modifier.height(24.dp))
+                    ShelfHeader(title = "Collections")
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                    ) {
+                        items(collections, key = { it.id }) { col ->
+                            CollectionShelfCard(
+                                collection = col,
+                                onClick = { onOpenSeeAll(col.name, col.items, false) }
+                            )
+                        }
+                    }
+                }
+            }
+
             if (appState.traktWatchlistTitles.isNotEmpty()) {
                 item(key = "trakt_shelf") {
                     Spacer(Modifier.height(24.dp))
@@ -454,5 +480,76 @@ fun HomeScreen(
             onCast = { appState.showCastSheet = true },
             onOpenSettings = onOpenSettings
         )
+    }
+}
+
+@Composable
+fun CollectionShelfCard(
+    collection: MediaCollection,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lead = collection.items.first()
+    Box(
+        modifier = modifier
+            .width(AppleTVDimensions.Shelf16x9Width)
+            .height(132.dp)
+            .applePressScale()
+            .clip(AppleTVRadii.PrimaryCard)
+            .clickable { onClick() }
+    ) {
+        CinematicArtworkCanvas(
+            primary = lead.artPrimary,
+            secondary = lead.artSecondary,
+            highlight = lead.artHighlight,
+            modifier = Modifier.fillMaxSize(),
+            imageUrl = collection.backdropUrl ?: collection.posterUrl
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.45f to Color.Black.copy(alpha = 0.38f),
+                        1.0f to Color.Black.copy(alpha = 0.90f)
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(10.dp)
+                .clip(AppleTVRadii.Pill)
+                .background(Color.Black.copy(alpha = 0.62f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.22f), AppleTVRadii.Pill)
+                .padding(horizontal = 9.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = "${collection.items.size} Titles",
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(12.dp)
+        ) {
+            Text(
+                text = collection.name,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1
+            )
+            Text(
+                text = collection.items.joinToString(" · ") { it.year.takeIf { y -> y > 1900 }?.toString() ?: "" }
+                    .trim(' ', '·'),
+                color = Color.White.copy(alpha = 0.72f),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
+        }
     }
 }
