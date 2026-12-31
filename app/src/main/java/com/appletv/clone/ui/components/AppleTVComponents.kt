@@ -213,20 +213,20 @@ fun AppleTVBottomBar(
                             )
                         }
                         when (tab) {
-                            NavTab.APPLE_TV -> Icon(
+                            NavTab.HOME -> Icon(
                                 painter = painterResource(R.drawable.ic_apple_tv_symbol),
                                 contentDescription = tab.label,
                                 tint = contentColor,
                                 modifier = Modifier.size(width = 28.dp, height = 19.dp)
                             )
-                            NavTab.MLS -> Icon(
-                                painter = painterResource(R.drawable.ic_mls_crest),
+                            NavTab.LIBRARY -> Icon(
+                                painter = painterResource(if (selected) R.drawable.ic_sf_downloads_filled else R.drawable.ic_sf_downloads),
                                 contentDescription = tab.label,
                                 tint = contentColor,
                                 modifier = Modifier.size(22.dp)
                             )
-                            NavTab.DOWNLOADS -> Icon(
-                                painter = painterResource(if (selected) R.drawable.ic_sf_downloads_filled else R.drawable.ic_sf_downloads),
+                            NavTab.WATCHLIST -> Icon(
+                                painter = painterResource(if (selected) R.drawable.ic_sf_checkmark else R.drawable.ic_sf_plus),
                                 contentDescription = tab.label,
                                 tint = contentColor,
                                 modifier = Modifier.size(22.dp)

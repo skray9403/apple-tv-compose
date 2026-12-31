@@ -32,7 +32,8 @@ data class EpisodeItem(
     val releaseDate: String = "26 Mar 2025",
     val accentTop: Color,
     val accentBottom: Color,
-    val stillUrl: String? = null
+    val stillUrl: String? = null,
+    val localUri: String? = null
 )
 
 @Immutable
@@ -81,7 +82,10 @@ data class MediaTitle(
     val posterUrl: String? = null,
     val backdropUrl: String? = null,
     val letterboxdRating: String? = null,
-    val letterboxdWatchedDate: String? = null
+    val letterboxdWatchedDate: String? = null,
+    val logoUrl: String? = null,
+    val localUri: String? = null,
+    val fileName: String? = null
 )
 
 @Immutable
@@ -102,9 +106,9 @@ data class MlsMatch(
 )
 
 enum class NavTab(val label: String) {
-    APPLE_TV("Apple TV"),
-    MLS("MLS"),
-    DOWNLOADS("Downloads"),
+    HOME("Home"),
+    LIBRARY("Library"),
+    WATCHLIST("Watchlist"),
     SEARCH("Search")
 }
 
@@ -128,8 +132,7 @@ sealed interface AppRoute {
         val hero: MediaTitle,
         val items: List<MediaTitle>
     ) : AppRoute
-    data object MlsSchedule : AppRoute
-    data class MlsMatchDetail(val match: MlsMatch) : AppRoute
+
 }
 
 enum class SettingsRoute(val title: String) {
@@ -155,7 +158,7 @@ sealed interface AppOverlay {
 }
 
 class AppleTVAppState {
-    var activeTab by mutableStateOf(NavTab.APPLE_TV)
+    var activeTab by mutableStateOf(NavTab.HOME)
     val routeStack = mutableStateListOf<AppRoute>()
     var activeOverlay by mutableStateOf<AppOverlay>(AppOverlay.None)
     var settingsRoute by mutableStateOf(SettingsRoute.ROOT)
@@ -211,6 +214,36 @@ class AppleTVAppState {
     var tmdbTopMovies by mutableStateOf<List<MediaTitle>>(emptyList())
     var letterboxdDiaryTitles by mutableStateOf<List<MediaTitle>>(emptyList())
     val enrichedDetails = mutableStateMapOf<String, MediaTitle>()
+    var localLibraryTitles by mutableStateOf<List<MediaTitle>>(emptyList())
+    var isScanningLibrary by mutableStateOf(false)
+    var libraryScanStatus by mutableStateOf("")
+
+    suspend fun loadLocalLibraryCache(context: Context) {
+        val cached = LibraryCache.load(context)
+        if (cached.isNotEmpty()) {
+            localLibraryTitles = cached
+            libraryScanStatus = "${cached.size} titles loaded from cache"
+        }
+    }
+
+    suspend fun scanLocalLibrary(context: Context) {
+        if (isScanningLibrary) return
+        isScanningLibrary = true
+        try {
+            val scanned = LocalMediaScanner.scanAndMatch(
+                context = context,
+                tmdbApiKey = effectiveTmdbKey,
+                onProgress = { msg -> libraryScanStatus = msg }
+            )
+            localLibraryTitles = scanned
+            LibraryCache.save(context, scanned)
+            libraryScanStatus = if (scanned.isEmpty()) "No local videos (>2 min) found" else "Scanned ${scanned.size} local titles"
+        } catch (e: Throwable) {
+            libraryScanStatus = "Scan failed: ${e.message ?: "error"}"
+        } finally {
+            isScanningLibrary = false
+        }
+    }
 
     val hasBuildConfigTmdbKey: Boolean
         get() = BuildConfig.TMDB_API_KEY.isNotBlank()

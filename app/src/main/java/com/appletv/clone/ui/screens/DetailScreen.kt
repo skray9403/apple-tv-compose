@@ -14,7 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -169,15 +173,27 @@ fun DetailScreen(
                             }
                             Spacer(Modifier.height(10.dp))
                         }
-                        Text(
-                            text = title.title,
-                            color = Color.White,
-                            fontFamily = SFProFamily,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 36.sp,
-                            textAlign = TextAlign.Center,
-                            letterSpacing = (-0.8).sp
-                        )
+                        if (!resolvedTitle.logoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = resolvedTitle.logoUrl,
+                                contentDescription = resolvedTitle.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .widthIn(max = 260.dp)
+                                    .heightIn(max = 84.dp)
+                            )
+                        } else {
+                            Text(
+                                text = resolvedTitle.title,
+                                color = Color.White,
+                                fontFamily = SFProFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 36.sp,
+                                lineHeight = 38.sp,
+                                textAlign = TextAlign.Center,
+                                letterSpacing = (-1.0).sp
+                            )
+                        }
                         Spacer(Modifier.height(7.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

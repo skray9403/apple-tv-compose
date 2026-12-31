@@ -67,7 +67,6 @@ val LocalZoomBoundsRegistry = compositionLocalOf { ZoomBoundsRegistry() }
 fun AppRoute.zoomKey(): String? = when (this) {
     is AppRoute.ShowDetail -> "show:${title.id}"
     is AppRoute.EpisodeDetail -> "ep:${episode.id}"
-    is AppRoute.MlsMatchDetail -> "mls:${match.id}"
     is AppRoute.SearchCategory -> "cat:$categoryTitle"
     else -> null
 }

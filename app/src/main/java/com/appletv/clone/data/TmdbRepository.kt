@@ -25,6 +25,7 @@ object TmdbRepository {
     private const val IMG_BACKDROP = "https://image.tmdb.org/t/p/w1280"
     private const val IMG_STILL = "https://image.tmdb.org/t/p/w500"
     private const val IMG_PROFILE = "https://image.tmdb.org/t/p/w300"
+    private const val IMG_LOGO = "https://image.tmdb.org/t/p/w500"
 
     private val genreMap = mapOf(
         28 to "Action", 12 to "Adventure", 16 to "Animation", 35 to "Comedy",
@@ -135,7 +136,7 @@ object TmdbRepository {
         runCatching {
             val tmdbId = base.tmdbId ?: return@runCatching base
             val mediaType = base.tmdbMediaType ?: if (base.category.equals("Movie", ignoreCase = true)) "movie" else "tv"
-            val json = getJson("/$mediaType/$tmdbId?append_to_response=credits,videos", apiKey)
+            val json = getJson("/$mediaType/$tmdbId?append_to_response=credits,videos,images&include_image_language=en,null", apiKey)
 
             val overview = json.optString("overview").takeIf { it.isNotBlank() } ?: base.synopsis
             val genresArr = json.optJSONArray("genres")
@@ -161,6 +162,7 @@ object TmdbRepository {
 
             val posterPath = json.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }
             val backdropPath = json.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" }
+            val logoUrl = extractBestClearLogo(json.optJSONObject("images")) ?: base.logoUrl
 
             // Cast & Crew
             val credits = json.optJSONObject("credits")
@@ -262,10 +264,59 @@ object TmdbRepository {
                 regionOfOrigin = originCountry,
                 posterUrl = posterPath?.let { "$IMG_POSTER$it" } ?: base.posterUrl,
                 backdropUrl = backdropPath?.let { "$IMG_BACKDROP$it" } ?: base.backdropUrl,
+                logoUrl = logoUrl,
                 castAndCrew = castList,
                 trailers = trailers,
-                episodes = episodes
+                episodes = if (base.localUri != null && base.episodes.isNotEmpty()) base.episodes else episodes
             )
+        }
+    }
+
+    private fun extractBestClearLogo(imagesObj: JSONObject?): String? {
+        val logos = imagesObj?.optJSONArray("logos") ?: return null
+        var fallbackPng: String? = null
+        for (i in 0 until logos.length()) {
+            val item = logos.optJSONObject(i) ?: continue
+            val path = item.optString("file_path")
+            if (path.isBlank() || path.endsWith(".svg", ignoreCase = true)) continue
+            val lang = item.optString("iso_639_1")
+            if (lang == "en") return "$IMG_LOGO$path"
+            if (fallbackPng == null) fallbackPng = "$IMG_LOGO$path"
+        }
+        return fallbackPng
+    }
+
+    suspend fun matchFilenameToTmdb(
+        apiKey: String,
+        cleanTitle: String,
+        isTvShow: Boolean,
+        year: Int?
+    ): Result<MediaTitle?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val endpoint = if (isTvShow) "/search/tv" else "/search/movie"
+            val q = URLEncoder.encode(cleanTitle.trim(), "UTF-8")
+            val yearParam = if (year != null) {
+                if (isTvShow) "&first_air_date_year=$year" else "&year=$year"
+            } else ""
+            var results = parseResults(
+                getJson("$endpoint?query=$q$yearParam&include_adult=false&page=1", apiKey).optJSONArray("results"),
+                forcedType = if (isTvShow) "tv" else "movie"
+            )
+            // Year-less fallback (Nova Video Player pattern)
+            if (results.isEmpty() && year != null) {
+                results = parseResults(
+                    getJson("$endpoint?query=$q&include_adult=false&page=1", apiKey).optJSONArray("results"),
+                    forcedType = if (isTvShow) "tv" else "movie"
+                )
+            }
+            val best = results.firstOrNull() ?: return@runCatching null
+            // Fetch transparent PNG ClearLogo in one lightweight images call
+            val mediaType = if (isTvShow) "tv" else "movie"
+            val logoUrl = runCatching {
+                val imgJson = getJson("/$mediaType/${best.tmdbId}/images?include_image_language=en,null", apiKey)
+                extractBestClearLogo(imgJson)
+            }.getOrNull()
+            best.copy(logoUrl = logoUrl)
         }
     }
 

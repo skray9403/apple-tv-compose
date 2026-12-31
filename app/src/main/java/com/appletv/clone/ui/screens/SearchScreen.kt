@@ -104,8 +104,8 @@ fun SearchScreen(
         }
     }
 
-    val catalogPool = remember(appState.tmdbTrendingTitles, appState.tmdbNewReleases, appState.letterboxdDiaryTitles) {
-        (appState.tmdbTrendingTitles + appState.tmdbNewReleases + appState.letterboxdDiaryTitles + AppleTVCatalog.allTitles)
+    val catalogPool = remember(appState.localLibraryTitles, appState.tmdbTrendingTitles, appState.tmdbNewReleases, appState.letterboxdDiaryTitles) {
+        (appState.localLibraryTitles + appState.tmdbTrendingTitles + appState.tmdbNewReleases + appState.letterboxdDiaryTitles + AppleTVCatalog.allTitles)
             .distinctBy { it.id }
     }
 
@@ -236,27 +236,7 @@ fun SearchScreen(
                         Text("Apple TV", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Black, fontSize = 16.sp)
                     }
                 }
-                item(key = "cat_mls") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(2f / 3f)
-                            .zoomSourceCard(
-                                key = "cat:MLS",
-                                cornerRadius = 12.dp,
-                                artPrimary = Color(0xFF0A2E5C),
-                                artSecondary = Color(0xFF041428),
-                                artHighlight = Color(0xFF1C5FA8)
-                            )
-                            .applePressScale()
-                            .clip(AppleTVRadii.PrimaryCard)
-                            .background(Color(0xFF0A2E5C))
-                            .clickable { onOpenCategory("MLS", AppleTVCatalog.allTitles[1], AppleTVCatalog.allTitles.take(4)) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("MLS", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                    }
-                }
+
                 items(AppleTVCatalog.allTitles, key = { "grid_${it.id}" }) { item ->
                     PosterCarouselCard(
                         item = item,

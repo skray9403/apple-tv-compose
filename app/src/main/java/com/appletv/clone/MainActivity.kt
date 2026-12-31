@@ -66,12 +66,10 @@ import com.appletv.clone.ui.motion.isZoomRoute
 import com.appletv.clone.ui.motion.zoomKey
 import com.appletv.clone.ui.screens.CastCrewListScreen
 import com.appletv.clone.ui.screens.DetailScreen
-import com.appletv.clone.ui.screens.DownloadsScreen
 import com.appletv.clone.ui.screens.EpisodeDetailScreen
 import com.appletv.clone.ui.screens.HomeScreen
-import com.appletv.clone.ui.screens.MlsMatchDetailScreen
-import com.appletv.clone.ui.screens.MlsScheduleScreen
-import com.appletv.clone.ui.screens.MlsScreen
+import com.appletv.clone.ui.screens.LibraryScreen
+import com.appletv.clone.ui.screens.WatchlistScreen
 import com.appletv.clone.ui.screens.PersonDetailScreen
 import com.appletv.clone.ui.screens.PlayerHudScreen
 import com.appletv.clone.ui.screens.SearchCategoryScreen
@@ -93,6 +91,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appState = remember { AppleTVAppState().apply { loadBackendPrefs(this@MainActivity) } }
             LaunchedEffect(Unit) {
+                appState.loadLocalLibraryCache(this@MainActivity)
                 appState.syncBackend(this@MainActivity)
             }
             val zoomRegistry = remember { ZoomBoundsRegistry() }
@@ -704,22 +703,9 @@ private fun RenderRouteOrTab(
             onSelectTitle = { appState.pushRoute(AppRoute.ShowDetail(it)) },
             onPlayTitle = { t -> appState.activeOverlay = AppOverlay.Player(t, t.episodes.firstOrNull()) }
         )
-        AppRoute.MlsSchedule -> MlsScheduleScreen(
-            appState = appState,
-            onBack = onBack,
-            onSelectMatch = { appState.pushRoute(AppRoute.MlsMatchDetail(it)) }
-        )
-        is AppRoute.MlsMatchDetail -> MlsMatchDetailScreen(
-            match = route.match,
-            appState = appState,
-            onBack = onBack,
-            onWatch = {
-                val sample = AppleTVCatalog.allTitles[1]
-                appState.activeOverlay = AppOverlay.Player(sample, sample.episodes.firstOrNull())
-            }
-        )
+
         null -> when (tab) {
-            NavTab.APPLE_TV -> HomeScreen(
+            NavTab.HOME -> HomeScreen(
                 appState = appState,
                 onSelectTitle = { appState.pushRoute(AppRoute.ShowDetail(it)) },
                 onPlayTitle = { t ->
@@ -730,20 +716,14 @@ private fun RenderRouteOrTab(
                 },
                 onOpenSettings = { appState.openSettings() }
             )
-            NavTab.MLS -> MlsScreen(
+            NavTab.LIBRARY -> LibraryScreen(
                 appState = appState,
-                onWatchMatch = { t ->
-                    appState.activeOverlay = AppOverlay.Player(t, t.episodes.firstOrNull())
-                },
-                onOpenSchedule = { appState.pushRoute(AppRoute.MlsSchedule) },
-                onOpenMatchDetail = { match -> appState.pushRoute(AppRoute.MlsMatchDetail(match)) },
+                onSelectTitle = { appState.pushRoute(AppRoute.ShowDetail(it)) },
                 onOpenSettings = { appState.openSettings() }
             )
-            NavTab.DOWNLOADS -> DownloadsScreen(
+            NavTab.WATCHLIST -> WatchlistScreen(
                 appState = appState,
-                onPlayDownload = { t, ep ->
-                    appState.activeOverlay = AppOverlay.Player(t, ep)
-                },
+                onSelectTitle = { appState.pushRoute(AppRoute.ShowDetail(it)) },
                 onOpenSettings = { appState.openSettings() }
             )
             NavTab.SEARCH -> SearchScreen(

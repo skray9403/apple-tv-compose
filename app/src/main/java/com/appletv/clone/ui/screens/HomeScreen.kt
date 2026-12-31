@@ -18,7 +18,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -143,16 +147,27 @@ fun HomeScreen(
                                     }
                                     Spacer(Modifier.height(10.dp))
                                 }
-                                Text(
-                                    text = hero.title,
-                                    color = Color.White,
-                                    fontFamily = SFProFamily,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 38.sp,
-                                    lineHeight = 40.sp,
-                                    textAlign = TextAlign.Center,
-                                    letterSpacing = (-1.0).sp
-                                )
+                                if (!hero.logoUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = hero.logoUrl,
+                                        contentDescription = hero.title,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .widthIn(max = 260.dp)
+                                            .heightIn(max = 84.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = hero.title,
+                                        color = Color.White,
+                                        fontFamily = SFProFamily,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 38.sp,
+                                        lineHeight = 40.sp,
+                                        textAlign = TextAlign.Center,
+                                        letterSpacing = (-1.0).sp
+                                    )
+                                }
                                 Spacer(Modifier.height(8.dp))
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -242,6 +257,19 @@ fun HomeScreen(
 
             item(key = "continue_watching") {
                 Spacer(Modifier.height(22.dp))
+                if (appState.localLibraryTitles.isNotEmpty()) {
+                    ShelfHeader(title = "On This Phone", onClick = { onOpenSeeAll("On This Phone", appState.localLibraryTitles, false) })
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                    ) {
+                        items(appState.localLibraryTitles, key = { "loc_${it.id}" }) { item ->
+                            PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+                        }
+                    }
+                    Spacer(Modifier.height(26.dp))
+                }
                 ShelfHeader(title = "Continue Watching on Apple TV", onClick = { onOpenSeeAll("Continue Watching on Apple TV", AppleTVCatalog.continueWatching, true) })
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
