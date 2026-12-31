@@ -799,7 +799,7 @@ fun TechBadgeRow(
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Text(
-            text = "$year · $runtime · $rating",
+            text = listOfNotNull(year.takeIf { it > 0 }?.toString(), runtime.takeIf { it.isNotBlank() }, rating.takeIf { it.isNotBlank() }).joinToString(" · "),
             color = badgeTint,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium)
         )

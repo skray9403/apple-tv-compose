@@ -120,6 +120,7 @@ import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.EpisodeItem
 import com.appletv.clone.data.GoogleDriveRepository
 import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.data.QualityOption
 import com.appletv.clone.data.TraktRepository
 import com.appletv.clone.player.HdrHeadroomController
 import androidx.media3.common.Metadata
@@ -146,7 +147,7 @@ private data class TrackChoice(
     val isSelected: Boolean
 )
 
-private enum class TrackSheetMode { NONE, AUDIO, SUBTITLES }
+private enum class TrackSheetMode { NONE, AUDIO, SUBTITLES, QUALITY }
 private enum class PortraitPanelTab { NONE, INFO, CONTINUE_WATCHING }
 
 @OptIn(UnstableApi::class)
@@ -173,13 +174,24 @@ fun PlayerHudScreen(
     val isDriveStream = remember(mediaUriString) {
         mediaUriString?.startsWith("https://www.googleapis.com/drive/v3/files/") == true
     }
-    val isHdrContent = remember(title.badges) {
-        title.badges.any { it.contains("HDR", ignoreCase = true) || it.contains("Vision", ignoreCase = true) }
-    }
+    // Real HDR detection from decoded ExoPlayer Video Track ColorInfo (ST2084 / HLG) — never from filename/fake badges
+    var isRealHdrVideo by remember(mediaUriString) { mutableStateOf(false) }
+    var hdrUserToggled by remember(mediaUriString) { mutableStateOf(false) }
 
     // Ported Pixel 8a HDR Headroom Controller & Dialogue Boost state
     val hdrController = remember { HdrHeadroomController() }
-    var hdrLockEnabled by remember { mutableStateOf(isHdrContent) }
+    var hdrLockEnabled by remember(mediaUriString) { mutableStateOf(false) }
+
+    // Active quality option for multi-quality streams (e.g. YouTube trailers)
+    val availableQualities = remember(title.id, episode?.id) {
+        if (episode == null) title.qualityOptions else emptyList()
+    }
+    var selectedQuality by remember(title.id, episode?.id) {
+        mutableStateOf(
+            availableQualities.firstOrNull { it.videoUrl == mediaUriString }
+                ?: availableQualities.firstOrNull()
+        )
+    }
     var dialogueBoostEnabled by remember { mutableStateOf(true) }
     var cadenceLockEnabled by remember { mutableStateOf(true) }
     var detectedVideoFps by remember { mutableFloatStateOf(0f) }
@@ -259,11 +271,11 @@ fun PlayerHudScreen(
         }
     }
 
-    // Apply Pixel 8a HDR Headroom sweet-spot brightness only when full-screen & HDR lock active
-    LaunchedEffect(hdrLockEnabled, isHdrContent, isMinimized) {
+    // Apply Pixel 8a HDR Headroom sweet-spot brightness STRICTLY for real HDR videos when HDR lock active
+    LaunchedEffect(hdrLockEnabled, isRealHdrVideo, isMinimized) {
         val window = activity?.window ?: return@LaunchedEffect
         val lp = window.attributes
-        lp.screenBrightness = if (hdrLockEnabled && !isMinimized) {
+        lp.screenBrightness = if (hdrLockEnabled && isRealHdrVideo && !isMinimized) {
             hdrController.sliderPercentToScreenBrightness(HdrHeadroomController.HDR_SWEET_SPOT_PERCENTAGE)
         } else {
             WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -472,8 +484,19 @@ fun PlayerHudScreen(
         fun refreshTrackLists(tracks: Tracks) {
             val aList = mutableListOf<TrackChoice>()
             val sList = mutableListOf<TrackChoice>()
+            var detectedHdr = false
             tracks.groups.forEachIndexed { gIdx, group ->
                 when (group.type) {
+                    C.TRACK_TYPE_VIDEO -> {
+                        for (tIdx in 0 until group.length) {
+                            if (group.isTrackSelected(tIdx)) {
+                                val transfer = group.getTrackFormat(tIdx).colorInfo?.colorTransfer
+                                if (transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG) {
+                                    detectedHdr = true
+                                }
+                            }
+                        }
+                    }
                     C.TRACK_TYPE_AUDIO -> {
                         for (tIdx in 0 until group.length) {
                             val fmt = group.getTrackFormat(tIdx)
@@ -521,6 +544,12 @@ fun PlayerHudScreen(
             }
             audioTracks = aList
             subtitleTracks = sList
+            isRealHdrVideo = detectedHdr
+            if (!detectedHdr) {
+                hdrLockEnabled = false
+            } else if (!hdrUserToggled) {
+                hdrLockEnabled = true
+            }
         }
 
         val listener = object : Player.Listener {
@@ -654,6 +683,32 @@ fun PlayerHudScreen(
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
             .addOverride(TrackSelectionOverride(group.mediaTrackGroup, choice.trackIndex))
             .build()
+        activeTrackSheet = TrackSheetMode.NONE
+    }
+
+    fun applyQualityOption(option: QualityOption) {
+        val player = exoPlayer ?: return
+        val resumePos = player.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = player.playWhenReady
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .apply {
+                if (title.streamHeaders.isNotEmpty()) {
+                    setDefaultRequestProperties(title.streamHeaders)
+                }
+            }
+        val factory = DefaultMediaSourceFactory(httpFactory)
+        if (!option.audioUrl.isNullOrBlank()) {
+            val videoSource = factory.createMediaSource(MediaItem.fromUri(Uri.parse(option.videoUrl)))
+            val audioSource = factory.createMediaSource(MediaItem.fromUri(Uri.parse(option.audioUrl)))
+            player.setMediaSource(MergingMediaSource(true, videoSource, audioSource), resumePos)
+        } else {
+            player.setMediaSource(factory.createMediaSource(MediaItem.fromUri(Uri.parse(option.videoUrl))), resumePos)
+        }
+        player.prepare()
+        player.playWhenReady = wasPlaying
+        selectedQuality = option
+        hdrUserToggled = false
         activeTrackSheet = TrackSheetMode.NONE
     }
 
@@ -915,7 +970,7 @@ fun PlayerHudScreen(
                         PlayerView(ctx).apply {
                             useController = false
                             player = exoPlayer
-                            val subFg = if (isHdrContent) {
+                            val subFg = if (isRealHdrVideo) {
                                 HdrHeadroomController.dimHdrSubtitleColor(AndroidColor.WHITE)
                             } else {
                                 AndroidColor.WHITE
@@ -1184,7 +1239,19 @@ fun PlayerHudScreen(
                             )
                         }
                         if (hasPlayableMedia) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (availableQualities.size > 1) {
+                                    HudTogglePill(
+                                        label = selectedQuality?.label ?: "Quality",
+                                        active = activeTrackSheet == TrackSheetMode.QUALITY,
+                                        onClick = {
+                                            activeTrackSheet = if (activeTrackSheet == TrackSheetMode.QUALITY) TrackSheetMode.NONE else TrackSheetMode.QUALITY
+                                        }
+                                    )
+                                }
                                 PlayerCircleButton(
                                     iconRes = R.drawable.ic_player_language,
                                     contentDescription = "Audio Tracks",
@@ -1300,11 +1367,19 @@ fun PlayerHudScreen(
                                 color = Color.White.copy(alpha = 0.86f),
                                 style = MaterialTheme.typography.bodyMedium
                             )
+                            val effectiveBadges = remember(title.badges, title.sourceType, selectedQuality, isRealHdrVideo) {
+                                if (title.sourceType == "TRAILER") {
+                                    buildList {
+                                        if ((selectedQuality?.height ?: 0) >= 2160) add("4K")
+                                        if (isRealHdrVideo || selectedQuality?.isHdr == true) add("HDR")
+                                    }
+                                } else title.badges
+                            }
                             TechBadgeRow(
                                 year = title.year,
-                                runtime = episode?.let { "${it.durationMin} min" } ?: title.runtimeLabel,
+                                runtime = episode?.let { "${it.durationMin} min" } ?: (selectedQuality?.label ?: title.runtimeLabel),
                                 rating = title.rating,
-                                badges = title.badges,
+                                badges = effectiveBadges,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(Modifier.height(2.dp))
@@ -1360,11 +1435,25 @@ fun PlayerHudScreen(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HudTogglePill(
-                                    label = if (hdrLockEnabled) "HDR Lock On" else "HDR Lock",
-                                    active = hdrLockEnabled,
-                                    onClick = { hdrLockEnabled = !hdrLockEnabled }
-                                )
+                                if (isRealHdrVideo) {
+                                    HudTogglePill(
+                                        label = if (hdrLockEnabled) "HDR Lock On" else "HDR Lock",
+                                        active = hdrLockEnabled,
+                                        onClick = {
+                                            hdrUserToggled = true
+                                            hdrLockEnabled = !hdrLockEnabled
+                                        }
+                                    )
+                                }
+                                if (availableQualities.size > 1) {
+                                    HudTogglePill(
+                                        label = selectedQuality?.label ?: "Quality",
+                                        active = activeTrackSheet == TrackSheetMode.QUALITY,
+                                        onClick = {
+                                            activeTrackSheet = if (activeTrackSheet == TrackSheetMode.QUALITY) TrackSheetMode.NONE else TrackSheetMode.QUALITY
+                                        }
+                                    )
+                                }
                                 HudTogglePill(
                                     label = if (dialogueBoostEnabled) "Dialogue +" else "Dialogue",
                                     active = dialogueBoostEnabled,
@@ -1497,6 +1586,9 @@ fun PlayerHudScreen(
                         audioTracks = audioTracks,
                         subtitleTracks = subtitleTracks,
                         subtitlesDisabled = subtitlesDisabled,
+                        qualityOptions = availableQualities,
+                        selectedQuality = selectedQuality,
+                        onSelectQuality = ::applyQualityOption,
                         onSelectAudio = ::applyAudioTrack,
                         onSelectSubtitle = ::applySubtitleTrack,
                         onPickSidecar = {
@@ -1564,6 +1656,11 @@ fun PlayerHudScreen(
                                 Text(
                                     text = sidecarStatus ?: episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${it.title}" }
                                         ?: when {
+                                            title.sourceType == "TRAILER" -> {
+                                                val uploader = title.fileName?.substringBefore(" · ")?.takeIf { it.isNotBlank() }
+                                                val q = selectedQuality?.label
+                                                listOfNotNull(uploader, q).distinct().joinToString(" · ").ifBlank { "Trailer" }
+                                            }
                                             isDriveStream -> "Google Drive · ${title.fileName ?: "Stream"}"
                                             hasPlayableMedia -> title.fileName ?: "Stream"
                                             else -> "Preview Mode"
@@ -1578,11 +1675,16 @@ fun PlayerHudScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            HudTogglePill(
-                                label = if (hdrLockEnabled) "HDR Lock On" else "HDR Lock",
-                                active = hdrLockEnabled,
-                                onClick = { hdrLockEnabled = !hdrLockEnabled }
-                            )
+                            if (isRealHdrVideo) {
+                                HudTogglePill(
+                                    label = if (hdrLockEnabled) "HDR Lock On" else "HDR Lock",
+                                    active = hdrLockEnabled,
+                                    onClick = {
+                                        hdrUserToggled = true
+                                        hdrLockEnabled = !hdrLockEnabled
+                                    }
+                                )
+                            }
                             HudTogglePill(
                                 label = if (dialogueBoostEnabled) "Dialogue +" else "Dialogue",
                                 active = dialogueBoostEnabled,
@@ -1639,6 +1741,15 @@ fun PlayerHudScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (hasPlayableMedia) {
+                                    if (availableQualities.size > 1) {
+                                        HudTogglePill(
+                                            label = selectedQuality?.label ?: "Quality",
+                                            active = activeTrackSheet == TrackSheetMode.QUALITY,
+                                            onClick = {
+                                                activeTrackSheet = if (activeTrackSheet == TrackSheetMode.QUALITY) TrackSheetMode.NONE else TrackSheetMode.QUALITY
+                                            }
+                                        )
+                                    }
                                     PlayerCircleButton(
                                         iconRes = R.drawable.ic_player_language,
                                         contentDescription = "Audio Tracks",
@@ -1683,6 +1794,9 @@ fun PlayerHudScreen(
                     audioTracks = audioTracks,
                     subtitleTracks = subtitleTracks,
                     subtitlesDisabled = subtitlesDisabled,
+                    qualityOptions = availableQualities,
+                    selectedQuality = selectedQuality,
+                    onSelectQuality = ::applyQualityOption,
                     onSelectAudio = ::applyAudioTrack,
                     onSelectSubtitle = ::applySubtitleTrack,
                     onPickSidecar = {
@@ -1925,6 +2039,9 @@ private fun TrackPickerPopover(
     audioTracks: List<TrackChoice>,
     subtitleTracks: List<TrackChoice>,
     subtitlesDisabled: Boolean,
+    qualityOptions: List<QualityOption> = emptyList(),
+    selectedQuality: QualityOption? = null,
+    onSelectQuality: (QualityOption) -> Unit = {},
     onSelectAudio: (TrackChoice) -> Unit,
     onSelectSubtitle: (TrackChoice?) -> Unit,
     onPickSidecar: () -> Unit,
@@ -1952,7 +2069,12 @@ private fun TrackPickerPopover(
                 )
             }
             Text(
-                text = if (mode == TrackSheetMode.AUDIO) "Audio" else "Subtitles",
+                text = when (mode) {
+                    TrackSheetMode.AUDIO -> "Audio"
+                    TrackSheetMode.SUBTITLES -> "Subtitles"
+                    TrackSheetMode.QUALITY -> "Video Quality"
+                    TrackSheetMode.NONE -> ""
+                },
                 color = Color.White,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = if (fullWidthSheet) Modifier.align(Alignment.CenterHorizontally) else Modifier
@@ -1961,7 +2083,16 @@ private fun TrackPickerPopover(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.height(if (fullWidthSheet) 260.dp else 190.dp)
             ) {
-                if (mode == TrackSheetMode.AUDIO) {
+                if (mode == TrackSheetMode.QUALITY) {
+                    items(qualityOptions, key = { "q_${it.label}_${it.videoUrl.hashCode()}" }) { option ->
+                        TrackPickerRow(
+                            title = option.label,
+                            subtitle = option.detail,
+                            selected = selectedQuality?.videoUrl == option.videoUrl,
+                            onClick = { onSelectQuality(option) }
+                        )
+                    }
+                } else if (mode == TrackSheetMode.AUDIO) {
                     if (audioTracks.isEmpty()) {
                         item {
                             Text(

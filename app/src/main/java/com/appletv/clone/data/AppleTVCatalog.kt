@@ -48,6 +48,17 @@ data class ExtraClip(
 )
 
 @Immutable
+data class QualityOption(
+    val label: String,
+    val detail: String,
+    val height: Int,
+    val fps: Int,
+    val videoUrl: String,
+    val audioUrl: String? = null,
+    val isHdr: Boolean = false
+)
+
+@Immutable
 data class MediaTitle(
     val id: String,
     val title: String,
@@ -89,7 +100,8 @@ data class MediaTitle(
     val sourceType: String = "LOCAL",
     val imdbId: String? = null,
     val streamHeaders: Map<String, String> = emptyMap(),
-    val secondaryAudioUri: String? = null
+    val secondaryAudioUri: String? = null,
+    val qualityOptions: List<QualityOption> = emptyList()
 )
 
 @Immutable
