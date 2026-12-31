@@ -72,13 +72,20 @@ object LocalMediaScanner {
             val showTitle = first.parsed.cleanTitle
             onProgress("Matching $processed/$totalGroups: $showTitle")
 
-            val matched = if (tmdbApiKey.isNotBlank() && showTitle.length >= 2 && !negativeCache.contains("tv:$showTitle")) {
-                TmdbRepository.matchFilenameToTmdb(
-                    apiKey = tmdbApiKey,
+            val matched = if (showTitle.length >= 2 && !negativeCache.contains("tv:$showTitle")) {
+                val tmdbHit = if (tmdbApiKey.isNotBlank()) {
+                    TmdbRepository.matchFilenameToTmdb(
+                        apiKey = tmdbApiKey,
+                        cleanTitle = showTitle,
+                        isTvShow = true,
+                        year = first.parsed.year
+                    ).getOrNull()
+                } else null
+                (tmdbHit ?: CinemetaRepository.matchFilename(
                     cleanTitle = showTitle,
                     isTvShow = true,
                     year = first.parsed.year
-                ).getOrNull().also { if (it == null) negativeCache.add("tv:$showTitle") }
+                ).getOrNull()).also { if (it == null) negativeCache.add("tv:$showTitle") }
             } else null
 
             val pal = paletteFor(showTitle.hashCode())
@@ -88,22 +95,24 @@ object LocalMediaScanner {
             val seasonsCount = sortedEps.maxOfOrNull { it.parsed.seasonNumber ?: 1 } ?: 1
             val mergedBadges = sortedEps.flatMap { it.badges }.distinct()
 
+            val metaEpMap = matched?.episodes.orEmpty().associateBy { it.seasonNumber to it.episodeNumber }
             val episodeItems = sortedEps.map { r ->
                 val sNum = r.parsed.seasonNumber ?: 1
                 val eNum = r.parsed.episodeNumber ?: 1
                 val mins = (r.durationMs / 60000L).toInt().coerceAtLeast(1)
+                val metaEp = metaEpMap[sNum to eNum]
                 EpisodeItem(
                     id = "local_ep_${r.mediaId}",
                     seasonNumber = sNum,
                     episodeNumber = eNum,
-                    title = "Episode $eNum",
-                    synopsis = r.displayName,
+                    title = metaEp?.title?.ifBlank { null } ?: "Episode $eNum",
+                    synopsis = metaEp?.synopsis?.ifBlank { null } ?: r.displayName,
                     durationMin = mins,
                     progress = 0f,
-                    releaseDate = r.relativePath.trimEnd('/').ifBlank { "On Device" },
+                    releaseDate = metaEp?.releaseDate?.ifBlank { null } ?: r.relativePath.trimEnd('/').ifBlank { "On Device" },
                     accentTop = matched?.artPrimary ?: pal.first,
                     accentBottom = matched?.artSecondary ?: pal.second,
-                    stillUrl = matched?.backdropUrl,
+                    stillUrl = metaEp?.stillUrl ?: matched?.backdropUrl,
                     localUri = r.contentUri.toString()
                 )
             }
@@ -129,9 +138,13 @@ object LocalMediaScanner {
                     episodes = episodeItems,
                     tmdbId = matched?.tmdbId,
                     tmdbMediaType = if (matched?.tmdbId != null) "tv" else null,
+                    imdbId = matched?.imdbId,
                     posterUrl = matched?.posterUrl,
                     backdropUrl = matched?.backdropUrl,
                     logoUrl = matched?.logoUrl,
+                    castAndCrew = matched?.castAndCrew.orEmpty(),
+                    trailers = matched?.trailers.orEmpty(),
+                    regionOfOrigin = matched?.regionOfOrigin ?: "United States",
                     localUri = episodeItems.firstOrNull()?.localUri,
                     fileName = first.displayName
                 )
@@ -144,13 +157,20 @@ object LocalMediaScanner {
             val movieTitle = row.parsed.cleanTitle
             onProgress("Matching $processed/$totalGroups: $movieTitle")
 
-            val matched = if (tmdbApiKey.isNotBlank() && movieTitle.length >= 2 && !negativeCache.contains("movie:$movieTitle")) {
-                TmdbRepository.matchFilenameToTmdb(
-                    apiKey = tmdbApiKey,
+            val matched = if (movieTitle.length >= 2 && !negativeCache.contains("movie:$movieTitle")) {
+                val tmdbHit = if (tmdbApiKey.isNotBlank()) {
+                    TmdbRepository.matchFilenameToTmdb(
+                        apiKey = tmdbApiKey,
+                        cleanTitle = movieTitle,
+                        isTvShow = false,
+                        year = row.parsed.year
+                    ).getOrNull()
+                } else null
+                (tmdbHit ?: CinemetaRepository.matchFilename(
                     cleanTitle = movieTitle,
                     isTvShow = false,
                     year = row.parsed.year
-                ).getOrNull().also { if (it == null) negativeCache.add("movie:$movieTitle") }
+                ).getOrNull()).also { if (it == null) negativeCache.add("movie:$movieTitle") }
             } else null
 
             val pal = paletteFor(row.mediaId.toInt())
@@ -177,9 +197,13 @@ object LocalMediaScanner {
                     badges = row.badges.ifEmpty { listOf("HD") },
                     tmdbId = matched?.tmdbId,
                     tmdbMediaType = if (matched?.tmdbId != null) "movie" else null,
+                    imdbId = matched?.imdbId,
                     posterUrl = matched?.posterUrl,
                     backdropUrl = matched?.backdropUrl,
                     logoUrl = matched?.logoUrl,
+                    castAndCrew = matched?.castAndCrew.orEmpty(),
+                    trailers = matched?.trailers.orEmpty(),
+                    regionOfOrigin = matched?.regionOfOrigin ?: "United States",
                     localUri = row.contentUri.toString(),
                     fileName = row.displayName
                 )

@@ -108,8 +108,15 @@ fun DetailScreen(
 
     androidx.compose.runtime.LaunchedEffect(title.id, appState.effectiveTmdbKey) {
         val key = appState.effectiveTmdbKey
-        if (title.tmdbId != null && key.isNotBlank() && !appState.enrichedDetails.containsKey(title.id)) {
-            TmdbRepository.fetchTitleDetails(key, title).onSuccess { enriched ->
+        if (!appState.enrichedDetails.containsKey(title.id)) {
+            var enriched: MediaTitle? = null
+            if (title.tmdbId != null && key.isNotBlank()) {
+                enriched = TmdbRepository.fetchTitleDetails(key, title).getOrNull()
+            }
+            if (enriched == null || (enriched.castAndCrew.isEmpty() && enriched.posterUrl.isNullOrBlank())) {
+                enriched = CinemetaRepository.fetchTitleDetails(enriched ?: title).getOrNull() ?: enriched
+            }
+            if (enriched != null) {
                 appState.enrichedDetails[title.id] = enriched
             }
         }

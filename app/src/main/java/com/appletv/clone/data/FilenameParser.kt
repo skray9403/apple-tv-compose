@@ -11,7 +11,7 @@ data class ParsedMediaFile(
 
 /**
  * Nova-inspired cascade filename parser:
- * 1. TV episode patterns (S01E02, 1x02, Season 1 Episode 2, 4-digit 0208) + folder fallback
+ * 1. TV episode patterns (S01E02, 1x02, Season 1 Episode 2) + folder fallback
  * 2. Movie patterns (Title (2024) / Title.2024.2160p.DV.Atmos.mkv)
  * 3. Codec/HDR/Audio badge extraction from filename tokens
  */
@@ -39,10 +39,22 @@ object FilenameParser {
                 val folders = relativePath.split('/').filter { it.isNotBlank() }
                 rawTitle = folders.lastOrNull { !it.matches(Regex("(?i)season\\s*\\d+|movies|video|videos|downloads|dcim")) }.orEmpty()
             }
-            val year = yearPattern.find(rawTitle)?.groupValues?.get(1)?.toIntOrNull()
-            val cleaned = cleanTitleString(rawTitle)
+            val yearMatch = yearPattern.findAll(rawTitle).lastOrNull()
+            val year = yearMatch?.groupValues?.get(1)?.toIntOrNull()
+            val rawBeforeYear = if (yearMatch != null && yearMatch.range.first > 2) {
+                rawTitle.substring(0, yearMatch.range.first)
+            } else {
+                rawTitle
+            }
+            val junkMatch = junkSplitPattern.find(rawBeforeYear)
+            val trimmedRaw = if (junkMatch != null && junkMatch.range.first > 1) {
+                rawBeforeYear.substring(0, junkMatch.range.first)
+            } else {
+                rawBeforeYear
+            }
+            val cleaned = cleanTitleString(trimmedRaw)
             return ParsedMediaFile(
-                cleanTitle = cleaned.ifBlank { cleanTitleString(noExt) },
+                cleanTitle = cleaned.ifBlank { cleanTitleString(rawTitle) }.ifBlank { cleanTitleString(noExt) },
                 isTvShow = true,
                 seasonNumber = season,
                 episodeNumber = episode,

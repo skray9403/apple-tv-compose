@@ -137,13 +137,20 @@ object GoogleDriveRepository {
                 val showTitle = first.parsed.cleanTitle
                 onProgress("Matching Drive $processed/$totalGroups: $showTitle")
 
-                val matched = if (tmdbApiKey.isNotBlank() && showTitle.length >= 2 && !negativeCache.contains("tv:$showTitle")) {
-                    TmdbRepository.matchFilenameToTmdb(
-                        apiKey = tmdbApiKey,
+                val matched = if (showTitle.length >= 2 && !negativeCache.contains("tv:$showTitle")) {
+                    val tmdbHit = if (tmdbApiKey.isNotBlank()) {
+                        TmdbRepository.matchFilenameToTmdb(
+                            apiKey = tmdbApiKey,
+                            cleanTitle = showTitle,
+                            isTvShow = true,
+                            year = first.parsed.year
+                        ).getOrNull()
+                    } else null
+                    (tmdbHit ?: CinemetaRepository.matchFilename(
                         cleanTitle = showTitle,
                         isTvShow = true,
                         year = first.parsed.year
-                    ).getOrNull().also { if (it == null) negativeCache.add("tv:$showTitle") }
+                    ).getOrNull()).also { if (it == null) negativeCache.add("tv:$showTitle") }
                 } else null
 
                 val pal = paletteFor(showTitle.hashCode())
@@ -210,13 +217,20 @@ object GoogleDriveRepository {
                 val movieTitle = row.parsed.cleanTitle
                 onProgress("Matching Drive $processed/$totalGroups: $movieTitle")
 
-                val matched = if (tmdbApiKey.isNotBlank() && movieTitle.length >= 2 && !negativeCache.contains("movie:$movieTitle")) {
-                    TmdbRepository.matchFilenameToTmdb(
-                        apiKey = tmdbApiKey,
+                val matched = if (movieTitle.length >= 2 && !negativeCache.contains("movie:$movieTitle")) {
+                    val tmdbHit = if (tmdbApiKey.isNotBlank()) {
+                        TmdbRepository.matchFilenameToTmdb(
+                            apiKey = tmdbApiKey,
+                            cleanTitle = movieTitle,
+                            isTvShow = false,
+                            year = row.parsed.year
+                        ).getOrNull()
+                    } else null
+                    (tmdbHit ?: CinemetaRepository.matchFilename(
                         cleanTitle = movieTitle,
                         isTvShow = false,
                         year = row.parsed.year
-                    ).getOrNull().also { if (it == null) negativeCache.add("movie:$movieTitle") }
+                    ).getOrNull()).also { if (it == null) negativeCache.add("movie:$movieTitle") }
                 } else null
 
                 val pal = paletteFor(row.fileId.hashCode())

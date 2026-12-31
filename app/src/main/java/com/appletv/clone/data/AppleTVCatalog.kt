@@ -350,6 +350,10 @@ class AppleTVAppState {
         if (cached.isNotEmpty()) {
             localLibraryTitles = cached
             libraryScanStatus = "${cached.size} titles loaded from cache"
+            // Auto-enrich legacy un-matched cache entries (e.g. scanned before Cinemeta fallback or parser fix)
+            if (cached.any { it.posterUrl.isNullOrBlank() || it.title.matches(Regex(".+\\s+(19\\d{2}|20[0-3]\\d)$")) }) {
+                scanLocalLibrary(context)
+            }
         }
     }
 
@@ -382,8 +386,8 @@ class AppleTVAppState {
         get() = when {
             effectiveTmdbKey.isNotBlank() && letterboxdUsername.isNotBlank() -> "TMDB + Letterboxd"
             effectiveTmdbKey.isNotBlank() -> "TMDB Live"
-            letterboxdUsername.isNotBlank() -> "Letterboxd RSS"
-            else -> "Offline Catalog"
+            letterboxdUsername.isNotBlank() -> "Cinemeta + Letterboxd"
+            else -> "Cinemeta (Zero-Key)"
         }
 
     fun loadBackendPrefs(context: Context) {
