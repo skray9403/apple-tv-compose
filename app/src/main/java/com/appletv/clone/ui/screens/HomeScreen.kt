@@ -504,8 +504,8 @@ fun HomeScreen(
             showMute = false,
             isMuted = appState.heroMuted,
             onToggleMute = { appState.heroMuted = !appState.heroMuted },
-            onCastClick = { appState.showCastSheet = true },
-            onProfileClick = onOpenSettings
+            onCast = { appState.showCastSheet = true },
+            onOpenSettings = onOpenSettings
         )
     }
 }

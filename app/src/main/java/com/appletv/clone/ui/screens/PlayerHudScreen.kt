@@ -839,7 +839,7 @@ fun PlayerHudScreen(
                         }
                 ) {
                     videoSurface(Modifier.fillMaxSize())
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = hudVisible,
                         enter = fadeIn(AppleTVMotion.quickTween()),
                         exit = fadeOut(AppleTVMotion.quickTween()),
