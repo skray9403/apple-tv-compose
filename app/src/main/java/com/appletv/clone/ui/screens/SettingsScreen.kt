@@ -349,7 +349,7 @@ private fun SettingsRootList(
                         SettingsInsetDivider()
                         SettingsNavRow(
                             title = "TMDB & Letterboxd",
-                            value = appState.backendSummaryLabel,
+                            subtitle = appState.backendSummaryLabel,
                             onClick = { onNavigate(SettingsRoute.DATA_SOURCES) }
                         )
                     }

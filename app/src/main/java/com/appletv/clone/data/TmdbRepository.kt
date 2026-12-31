@@ -170,7 +170,8 @@ object TmdbRepository {
                     for (i in 0 until minOf(castArr.length(), 10)) {
                         val c = castArr.optJSONObject(i) ?: continue
                         val cid = c.optInt("id", i)
-                        val name = c.optString("name").ifBlank { continue }
+                        val name = c.optString("name")
+                        if (name.isBlank()) continue
                         val role = c.optString("character").ifBlank { "Cast" }
                         val prof = c.optString("profile_path").takeIf { it.isNotBlank() && it != "null" }
                         val pal = paletteFor(cid)
@@ -197,7 +198,8 @@ object TmdbRepository {
                         val type = v.optString("type")
                         if (!site.equals("YouTube", ignoreCase = true)) continue
                         if (!type.equals("Trailer", ignoreCase = true) && !type.equals("Teaser", ignoreCase = true)) continue
-                        val key = v.optString("key").ifBlank { continue }
+                        val key = v.optString("key")
+                        if (key.isBlank()) continue
                         val pal = paletteFor(tmdbId + i)
                         add(
                             ExtraClip(
