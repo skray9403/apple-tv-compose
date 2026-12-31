@@ -131,7 +131,7 @@ fun HomeScreen(
                                     secondary = hero.artSecondary,
                                     highlight = hero.artHighlight,
                                     modifier = Modifier.fillMaxSize(),
-                                    imageUrl = hero.backdropUrl ?: hero.posterUrl
+                                    imageUrl = hero.posterUrl ?: hero.backdropUrl
                                 )
                                 Box(
                                     modifier = Modifier

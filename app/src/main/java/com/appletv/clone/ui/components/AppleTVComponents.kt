@@ -692,11 +692,7 @@ fun PosterCarouselCard(
                     .padding(start = 8.dp, top = 4.dp)
             )
         }
-        TvPlusMiniBadge(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(7.dp)
-        )
+
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)

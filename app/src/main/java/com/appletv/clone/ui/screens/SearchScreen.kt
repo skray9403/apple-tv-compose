@@ -59,6 +59,7 @@ import com.appletv.clone.R
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.data.CinemetaRepository
 import com.appletv.clone.data.TmdbRepository
 import kotlinx.coroutines.delay
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
@@ -94,18 +95,30 @@ fun SearchScreen(
     LaunchedEffect(query, appState.effectiveTmdbKey) {
         val key = appState.effectiveTmdbKey
         val trimmed = query.trim()
-        if (key.isBlank() || trimmed.length < 2) {
+        if (trimmed.length < 2) {
             remoteResults = emptyList()
             return@LaunchedEffect
         }
         delay(350)
-        TmdbRepository.searchMulti(key, trimmed).onSuccess { hits ->
-            remoteResults = hits
-        }
+        val hits = if (key.isNotBlank()) {
+            TmdbRepository.searchMulti(key, trimmed).getOrNull()
+        } else null
+        remoteResults = hits?.takeIf { it.isNotEmpty() }
+            ?: CinemetaRepository.searchMulti(trimmed).getOrDefault(emptyList())
     }
 
-    val catalogPool = remember(appState.localLibraryTitles, appState.driveLibraryTitles, appState.tmdbTrendingTitles, appState.tmdbNewReleases, appState.letterboxdDiaryTitles) {
-        (appState.localLibraryTitles + appState.driveLibraryTitles + appState.tmdbTrendingTitles + appState.tmdbNewReleases + appState.letterboxdDiaryTitles + AppleTVCatalog.allTitles)
+    val catalogPool = remember(
+        appState.localLibraryTitles,
+        appState.driveLibraryTitles,
+        appState.stremioCatalogs,
+        appState.letterboxdWatchlistTitles,
+        appState.traktWatchlistTitles
+    ) {
+        (appState.localLibraryTitles +
+            appState.driveLibraryTitles +
+            appState.stremioCatalogs.flatMap { it.items } +
+            appState.letterboxdWatchlistTitles +
+            appState.traktWatchlistTitles)
             .distinctBy { it.id }
     }
 
@@ -204,47 +217,39 @@ fun SearchScreen(
             }
 
             Spacer(Modifier.height(8.dp))
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = AppleTVDimensions.ScreenHorizontalPadding,
-                    end = AppleTVDimensions.ScreenHorizontalPadding,
-                    bottom = 24.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap),
-                verticalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
-            ) {
-                item(key = "cat_apple_tv") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(2f / 3f)
-                            .zoomSourceCard(
-                                key = "cat:Apple TV",
-                                cornerRadius = 12.dp,
-                                artPrimary = Color(0xFF141416),
-                                artSecondary = Color(0xFF0A0A0C),
-                                artHighlight = Color(0xFF2C2C2E)
-                            )
-                            .applePressScale()
-                            .clip(AppleTVRadii.PrimaryCard)
-                            .background(Color(0xFF141416))
-                            .clickable { onOpenCategory("Apple TV", AppleTVCatalog.allTitles[10], AppleTVCatalog.continueWatching) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("Apple TV", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Black, fontSize = 16.sp)
-                    }
-                }
-
-                items(AppleTVCatalog.allTitles, key = { "grid_${it.id}" }) { item ->
-                    PosterCarouselCard(
-                        item = item,
-                        onClick = { onSelectTitle(item) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(2f / 3f)
+            if (catalogPool.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Search your local library, Google Drive, Stremio plugins, or any movie & TV show.",
+                        color = colors.secondaryText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = AppleTVDimensions.ScreenHorizontalPadding,
+                        end = AppleTVDimensions.ScreenHorizontalPadding,
+                        bottom = 24.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap),
+                    verticalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                ) {
+                    items(catalogPool, key = { "grid_${it.id}" }) { item ->
+                        PosterCarouselCard(
+                            item = item,
+                            onClick = { onSelectTitle(item) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(2f / 3f)
+                        )
+                    }
                 }
             }
         }

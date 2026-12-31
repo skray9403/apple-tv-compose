@@ -82,7 +82,7 @@ fun WatchlistScreen(
                     appState.tmdbNewReleases +
                     appState.letterboxdDiaryTitles +
                     appState.stremioCatalogShelves.flatMap { it.second } +
-                    AppleTVCatalog.allTitles
+                    emptyList()
                 ).distinctBy { it.id }
             allKnown.filter { appState.isInWatchlist(it.id) }
         }

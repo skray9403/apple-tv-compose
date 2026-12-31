@@ -196,6 +196,29 @@ object CinemetaRepository {
         }
     }
 
+    suspend fun searchMulti(query: String): Result<List<MediaTitle>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = query.trim()
+            if (trimmed.length < 2) return@runCatching emptyList()
+            val encoded = encodePathSegment(trimmed)
+            val out = mutableListOf<MediaTitle>()
+            listOf("series" to true, "movie" to false).forEach { (type, isTv) ->
+                runCatching {
+                    val metas = getJson("$BASE_URL/catalog/$type/top/search=$encoded.json").optJSONArray("metas")
+                    if (metas != null) {
+                        for (i in 0 until minOf(metas.length(), 8)) {
+                            val obj = metas.optJSONObject(i) ?: continue
+                            val imdbId = obj.optString("imdb_id").ifBlank { obj.optString("id") }
+                            if (!imdbId.startsWith("tt")) continue
+                            out.add(parseMetaToMediaTitle(obj, isTv, imdbId))
+                        }
+                    }
+                }
+            }
+            out.distinctBy { it.imdbId ?: it.id }.take(16)
+        }
+    }
+
     private fun parseMetaToMediaTitle(meta: JSONObject, isTvShow: Boolean, imdbId: String): MediaTitle {
         val name = meta.optString("name").ifBlank { "Untitled" }
         val year = parseYear(meta.optString("releaseInfo")) ?: 2025

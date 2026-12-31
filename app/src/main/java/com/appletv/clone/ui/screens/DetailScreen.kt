@@ -182,7 +182,7 @@ fun DetailScreen(
                         secondary = resolvedTitle.artSecondary,
                         highlight = resolvedTitle.artHighlight,
                         modifier = Modifier.fillMaxSize(),
-                        imageUrl = resolvedTitle.backdropUrl ?: resolvedTitle.posterUrl
+                        imageUrl = resolvedTitle.posterUrl ?: resolvedTitle.backdropUrl
                     )
                     Box(
                         modifier = Modifier
@@ -552,19 +552,22 @@ fun DetailScreen(
                 }
             }
 
-            item(key = "related_shelf") {
-                val related = remember(title.id) {
-                    AppleTVCatalog.allTitles.filter { it.id != title.id }.take(6)
-                }
-                Spacer(Modifier.height(26.dp))
-                ShelfHeader(title = "Related", onClick = { onOpenRelatedAll(related) })
-                Spacer(Modifier.height(12.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
-                    horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
-                ) {
-                    items(related, key = { "rel_${it.id}" }) { item ->
-                        PosterCarouselCard(item = item, onClick = { onSelectRelated(item) })
+            val relatedPool = (appState.localLibraryTitles + appState.driveLibraryTitles + appState.stremioCatalogs.flatMap { it.items })
+                .distinctBy { it.id }
+                .filter { it.id != title.id }
+                .take(8)
+            if (relatedPool.isNotEmpty()) {
+                item(key = "related_shelf") {
+                    Spacer(Modifier.height(26.dp))
+                    ShelfHeader(title = "More in Your Library", onClick = { onOpenRelatedAll(relatedPool) })
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                    ) {
+                        items(relatedPool, key = { "rel_${it.id}" }) { item ->
+                            PosterCarouselCard(item = item, onClick = { onSelectRelated(item) })
+                        }
                     }
                 }
             }

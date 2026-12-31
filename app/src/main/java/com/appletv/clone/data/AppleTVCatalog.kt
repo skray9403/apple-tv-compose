@@ -332,7 +332,7 @@ class AppleTVAppState {
                 letterboxdImportedTitles +
                 traktWatchlistTitles +
                 stremioCatalogShelves.flatMap { it.second } +
-                AppleTVCatalog.allTitles
+                emptyList()
             ).associateBy { it.id }
 
         val resolved = activeEntries.mapNotNull { entry ->
