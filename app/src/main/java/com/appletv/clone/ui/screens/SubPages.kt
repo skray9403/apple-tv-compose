@@ -552,3 +552,12 @@ fun SearchCategoryScreen(
         )
     }
 }
+
+@Composable
+private fun InfoPairRow(label: String, value: String) {
+    val colors = LocalAppleTVColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = colors.secondaryText, style = MaterialTheme.typography.labelMedium)
+        Text(value, color = colors.primaryText, style = MaterialTheme.typography.bodyMedium)
+    }
+}
