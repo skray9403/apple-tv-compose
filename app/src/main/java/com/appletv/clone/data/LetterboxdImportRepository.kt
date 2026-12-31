@@ -99,9 +99,9 @@ object LetterboxdImportRepository {
                             val matched = if (tmdbApiKey.isNotBlank()) {
                                 TmdbRepository.matchFilenameToTmdb(
                                     apiKey = tmdbApiKey,
-                                    query = entry.name,
+                                    cleanTitle = entry.name,
                                     year = entry.year,
-                                    isTv = false
+                                    isTvShow = false
                                 ).getOrNull()
                             } else null
 
