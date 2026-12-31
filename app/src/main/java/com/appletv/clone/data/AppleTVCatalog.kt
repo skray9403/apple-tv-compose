@@ -209,6 +209,9 @@ class AppleTVAppState {
 
     // Live TMDB + Letterboxd RSS backend state
     var tmdbApiKeyOverride by mutableStateOf("")
+    var omdbApiKey by mutableStateOf("")
+    var mdblistApiKey by mutableStateOf("")
+    val titleRatingsCache = mutableStateMapOf<String, TitleRatingsBundle>()
     var letterboxdUsername by mutableStateOf("")
     var isSyncingBackend by mutableStateOf(false)
     var tmdbStatusMessage by mutableStateOf("Bundled offline catalog")
@@ -392,6 +395,8 @@ class AppleTVAppState {
 
     fun loadBackendPrefs(context: Context) {
         tmdbApiKeyOverride = BackendPreferences.loadTmdbKey(context)
+        omdbApiKey = BackendPreferences.loadOmdbKey(context)
+        mdblistApiKey = BackendPreferences.loadMdblistKey(context)
         letterboxdUsername = BackendPreferences.loadLetterboxdUsername(context)
         driveFolderId = BackendPreferences.loadDriveFolderId(context)
         hasDriveCredentials = BackendPreferences.loadDriveAccessToken(context).isNotBlank() ||

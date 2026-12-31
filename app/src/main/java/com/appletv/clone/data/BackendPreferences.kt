@@ -21,11 +21,25 @@ object BackendPreferences {
     private const val KEY_TRAKT_TOKEN_EXPIRY = "trakt_token_expiry_ms"
     private const val KEY_STREMIO_ADDONS_JSON = "stremio_addons_json"
 
+    // Milestone 1 (v23): Optional OMDb & MDBList API keys for RT / Metascore / Awards
+    private const val KEY_OMDB_API_KEY = "omdb_api_key"
+    private const val KEY_MDBLIST_API_KEY = "mdblist_api_key"
+
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun loadTmdbKey(context: Context): String = prefs(context).getString(KEY_TMDB_API_KEY, "")?.trim().orEmpty()
     fun saveTmdbKey(context: Context, key: String) {
         prefs(context).edit().putString(KEY_TMDB_API_KEY, key.trim()).apply()
+    }
+
+    fun loadOmdbKey(context: Context): String = prefs(context).getString(KEY_OMDB_API_KEY, "")?.trim().orEmpty()
+    fun saveOmdbKey(context: Context, key: String) {
+        prefs(context).edit().putString(KEY_OMDB_API_KEY, key.trim()).apply()
+    }
+
+    fun loadMdblistKey(context: Context): String = prefs(context).getString(KEY_MDBLIST_API_KEY, "")?.trim().orEmpty()
+    fun saveMdblistKey(context: Context, key: String) {
+        prefs(context).edit().putString(KEY_MDBLIST_API_KEY, key.trim()).apply()
     }
 
     fun loadLetterboxdUsername(context: Context): String = prefs(context).getString(KEY_LETTERBOXD_USERNAME, "")?.trim().orEmpty()

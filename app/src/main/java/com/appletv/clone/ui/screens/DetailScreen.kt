@@ -24,6 +24,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.appletv.clone.data.CriticQuote
+import com.appletv.clone.data.RatingsRepository
+import com.appletv.clone.data.TitleRatingsBundle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -123,6 +127,27 @@ fun DetailScreen(
         }
     }
     val resolvedTitle = appState.enrichedDetails[title.id] ?: title
+    var activeCriticQuote by remember { mutableStateOf<CriticQuote?>(null) }
+    val ratingsBundle = appState.titleRatingsCache[resolvedTitle.id]
+
+    androidx.compose.runtime.LaunchedEffect(
+        resolvedTitle.id,
+        resolvedTitle.imdbId,
+        resolvedTitle.rating,
+        appState.omdbApiKey,
+        appState.mdblistApiKey,
+        appState.effectiveTmdbKey
+    ) {
+        if (!appState.titleRatingsCache.containsKey(resolvedTitle.id)) {
+            val fetched = RatingsRepository.fetchRatings(
+                title = resolvedTitle,
+                omdbApiKey = appState.omdbApiKey,
+                mdblistApiKey = appState.mdblistApiKey,
+                tmdbApiKey = appState.effectiveTmdbKey
+            )
+            appState.titleRatingsCache[resolvedTitle.id] = fetched
+        }
+    }
 
     var selectedSeason by remember(resolvedTitle.id) { mutableIntStateOf(1) }
     var showSeasonMenu by remember { mutableStateOf(false) }
@@ -375,6 +400,12 @@ fun DetailScreen(
                 }
             }
 
+            if (ratingsBundle != null && (ratingsBundle.hasAnyScore || !ratingsBundle.awards.isNullOrBlank())) {
+                item(key = "ratings_strip") {
+                    MultiSourceRatingsStrip(ratings = ratingsBundle)
+                }
+            }
+
             if (!title.category.equals("Movie", ignoreCase = true) && seasonEpisodes.isNotEmpty()) {
             item(key = "episodes_shelf") {
                 Spacer(Modifier.height(16.dp))
@@ -516,6 +547,15 @@ fun DetailScreen(
                             }
                         }
                     }
+                }
+            }
+
+            if (ratingsBundle != null && ratingsBundle.criticQuotes.isNotEmpty()) {
+                item(key = "critic_reviews_shelf") {
+                    CriticReviewsShelf(
+                        quotes = ratingsBundle.criticQuotes,
+                        onSelectQuote = { activeCriticQuote = it }
+                    )
                 }
             }
 
@@ -748,6 +788,64 @@ fun DetailScreen(
             }
         }
     }
+
+    activeCriticQuote?.let { quote ->
+        ModalBottomSheet(
+            onDismissRequest = { activeCriticQuote = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surfaceElevated,
+            shape = AppleTVRadii.SheetTop
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = quote.publication,
+                            color = colors.primaryText,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                        if (!quote.criticName.isNullOrBlank()) {
+                            Text(
+                                text = quote.criticName,
+                                color = colors.secondaryText,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                    quote.score?.let { sc ->
+                        val (bg, fg) = metascoreColors(sc)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(bg)
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = sc.toString(),
+                                color = fg,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "\u201C${quote.quote}\u201D",
+                    color = colors.primaryText.copy(alpha = 0.92f),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -969,5 +1067,237 @@ private fun AccessibilityBadgeBlock(badge: String, description: String) {
             }
         }
         Text(text = description, color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun metascoreColors(score: Int): Pair<Color, Color> = when {
+    score >= 61 -> Color(0xFF66CC33) to Color.Black
+    score >= 40 -> Color(0xFFFFCC33) to Color.Black
+    else -> Color(0xFFFF3B30) to Color.White
+}
+
+@Composable
+private fun MultiSourceRatingsStrip(ratings: TitleRatingsBundle) {
+    val colors = LocalAppleTVColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)
+            .padding(top = 14.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!ratings.imdbScore.isNullOrBlank()) {
+                item(key = "pill_imdb") {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.groupedCardBg)
+                            .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xFFF5C518))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "IMDb",
+                                color = Color.Black,
+                                fontFamily = SFProFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Text(
+                            text = ratings.imdbScore,
+                            color = colors.primaryText,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = if (!ratings.imdbVotes.isNullOrBlank()) "/10 · ${ratings.imdbVotes}" else "/10",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+
+            ratings.metascore?.let { meta ->
+                item(key = "pill_metascore") {
+                    val (bg, fg) = metascoreColors(meta)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.groupedCardBg)
+                            .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(bg)
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = meta.toString(),
+                                color = fg,
+                                fontFamily = SFProFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Text(
+                            text = "Metascore",
+                            color = colors.primaryText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
+
+            ratings.rottenTomatoes?.let { rt ->
+                item(key = "pill_rt") {
+                    val isFresh = rt >= 60
+                    val badgeBg = if (isFresh) Color(0xFFFA320A) else Color(0xFF5D9E32)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.groupedCardBg)
+                            .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(badgeBg)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = if (isFresh) "RT" else "RT",
+                                color = Color.White,
+                                fontFamily = SFProFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Text(
+                            text = "$rt%",
+                            color = colors.primaryText,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = if (isFresh) "Fresh" else "Rotten",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!ratings.awards.isNullOrBlank()) {
+            Text(
+                text = ratings.awards,
+                color = colors.secondaryText,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun CriticReviewsShelf(
+    quotes: List<CriticQuote>,
+    onSelectQuote: (CriticQuote) -> Unit
+) {
+    val colors = LocalAppleTVColors.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(22.dp))
+        Text(
+            text = "Critic Reviews",
+            color = colors.primaryText,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding)
+        )
+        Spacer(Modifier.height(12.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+            horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+        ) {
+            items(quotes, key = { "${it.publication}_${it.quote.hashCode()}" }) { q ->
+                Column(
+                    modifier = Modifier
+                        .width(268.dp)
+                        .applePressScale()
+                        .clip(AppleTVRadii.GroupedCard)
+                        .background(colors.groupedCardBg)
+                        .border(0.75.dp, Color.White.copy(alpha = 0.08f), AppleTVRadii.GroupedCard)
+                        .clickable { onSelectQuote(q) }
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = q.publication,
+                            color = colors.primaryText,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        q.score?.let { sc ->
+                            val (bg, fg) = metascoreColors(sc)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(bg)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = sc.toString(),
+                                    color = fg,
+                                    fontFamily = SFProFamily,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "\u201C${q.quote}\u201D",
+                        color = colors.primaryText.copy(alpha = 0.86f),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!q.criticName.isNullOrBlank()) {
+                        Text(
+                            text = "— ${q.criticName}",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
     }
 }

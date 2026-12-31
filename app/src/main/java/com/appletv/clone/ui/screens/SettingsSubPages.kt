@@ -515,6 +515,8 @@ fun DataSourcesSubPage(
     val scope = rememberCoroutineScope()
 
     var tmdbInput by remember { mutableStateOf(appState.tmdbApiKeyOverride) }
+    var omdbInput by remember { mutableStateOf(BackendPreferences.loadOmdbKey(context)) }
+    var mdblistInput by remember { mutableStateOf(BackendPreferences.loadMdblistKey(context)) }
     var lbInput by remember { mutableStateOf(appState.letterboxdUsername) }
     var driveTokenInput by remember { mutableStateOf(BackendPreferences.loadDriveAccessToken(context)) }
     var driveClientIdInput by remember { mutableStateOf(BackendPreferences.loadDriveClientId(context)) }
@@ -637,6 +639,74 @@ fun DataSourcesSubPage(
                         Text(
                             text = "Status: ${appState.tmdbStatusMessage}",
                             color = colors.accentBlue,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            item(key = "ratings_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionHeader("RATINGS & CRITICS (OMDB / MDBLIST)")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "IMDb scores, Metacritic Metascore, and critic quotes work automatically with zero setup. Add a free OMDb or MDBList key below to also show Rotten Tomatoes scores & awards.",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (omdbInput.isEmpty()) {
+                                Text("OMDb API Key (optional — omdbapi.com)", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = omdbInput,
+                                onValueChange = { omdbInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.background)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            if (mdblistInput.isEmpty()) {
+                                Text("MDBList API Key (optional — mdblist.com)", color = colors.tertiaryText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            BasicTextField(
+                                value = mdblistInput,
+                                onValueChange = { mdblistInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
+                                cursorBrush = SolidColor(colors.accentBlue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Text(
+                            text = when {
+                                omdbInput.isNotBlank() && mdblistInput.isNotBlank() -> "Status: Zero-Key + OMDb + MDBList active"
+                                omdbInput.isNotBlank() -> "Status: Zero-Key + OMDb active"
+                                mdblistInput.isNotBlank() -> "Status: Zero-Key + MDBList active"
+                                else -> "Status: Zero-Key (IMDb + Metacritic)"
+                            },
+                            color = Color(0xFFF5C518),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -1179,6 +1249,10 @@ fun DataSourcesSubPage(
                         .background(colors.accentBlue)
                         .clickable(enabled = !appState.isSyncingBackend && !appState.isScanningDrive) {
                             BackendPreferences.saveTmdbKey(context, tmdbInput)
+                            BackendPreferences.saveOmdbKey(context, omdbInput)
+                            BackendPreferences.saveMdblistKey(context, mdblistInput)
+                            appState.titleRatingsCache.clear()
+                            com.appletv.clone.data.RatingsRepository.clearCache()
                             BackendPreferences.saveLetterboxdUsername(context, lbInput)
                             BackendPreferences.saveDriveConfig(
                                 context = context,
