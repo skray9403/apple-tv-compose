@@ -566,11 +566,6 @@ fun ContinueWatchingCard(
                     )
                 )
         )
-        TvPlusMiniBadge(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp)
-        )
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)

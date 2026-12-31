@@ -19,36 +19,41 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,15 +61,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -78,6 +80,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -87,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -119,7 +123,6 @@ import com.appletv.clone.data.TraktRepository
 import com.appletv.clone.player.HdrHeadroomController
 import com.appletv.clone.player.RefreshRateMatcher
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
-import com.appletv.clone.ui.components.ContinueWatchingCard
 import com.appletv.clone.ui.components.TechBadgeRow
 import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
@@ -184,21 +187,22 @@ fun PlayerHudScreen(
     var portraitTab by remember { mutableStateOf(PortraitPanelTab.NONE) }
     var sidecarStatus by remember { mutableStateOf<String?>(null) }
 
-    // Pull-down drag offset for full-screen -> in-app mini-PiP
+    // Pull-down drag offset for smooth viewport morph -> in-app mini-PiP
     var dragDownOffsetPx by remember { mutableFloatStateOf(0f) }
     var isDraggingDown by remember { mutableStateOf(false) }
     val animatedDragY by animateFloatAsState(
         targetValue = dragDownOffsetPx,
-        animationSpec = if (isDraggingDown) spring(stiffness = Spring.StiffnessHigh) else spring(dampingRatio = 0.85f, stiffness = 360f),
+        animationSpec = if (isDraggingDown) spring(stiffness = Spring.StiffnessHigh) else spring(dampingRatio = 0.86f, stiffness = 380f),
         label = "player_drag_y"
     )
+
     // Draggable position offset & controls toggle for floating in-app mini-PiP card
     var miniOffsetX by remember { mutableFloatStateOf(0f) }
     var miniOffsetY by remember { mutableFloatStateOf(0f) }
     var miniHudVisible by remember { mutableStateOf(true) }
     var manualLandscape by remember { mutableStateOf<Boolean?>(null) }
 
-    // Allow explicit Fullscreen/Portrait toggle + natural sensor rotation; restore UNSPECIFIED on minimize or exit
+    // Explicit Fullscreen/Portrait toggle + natural sensor rotation; restore UNSPECIFIED on minimize or exit
     DisposableEffect(isMinimized, manualLandscape) {
         val window = activity?.window
         if (!isMinimized) {
@@ -225,7 +229,7 @@ fun PlayerHudScreen(
         }
     }
 
-    // Strict Immersive System Bars in Landscape Full-Screen (fixes stuck status bar & gesture pill overlay)
+    // Strict Immersive System Bars in Landscape Full-Screen
     val isLandscapeFullscreen = isLandscape && !isMinimized && !isInPip
     DisposableEffect(isLandscapeFullscreen) {
         val window = activity?.window
@@ -290,7 +294,7 @@ fun PlayerHudScreen(
         }
     }
 
-    // Local high-frequency playback UI state (isolated from global AppState)
+    // Local high-frequency playback UI state
     var isPlaying by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
     var hudVisible by remember { mutableStateOf(true) }
@@ -344,47 +348,6 @@ fun PlayerHudScreen(
                 setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
                 prepare()
                 playWhenReady = true
-            }
-        }
-    }
-
-    // Single movable video surface so ExoPlayer NEVER recreates its SurfaceView across Full-Screen <-> Mini-PiP <-> OS PiP
-    val videoSurface = remember(exoPlayer, title.id, isHdrContent) {
-        movableContentOf { surfaceModifier: Modifier ->
-            if (exoPlayer != null) {
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = false
-                            player = exoPlayer
-                            val subFg = if (isHdrContent) {
-                                HdrHeadroomController.dimHdrSubtitleColor(AndroidColor.WHITE)
-                            } else {
-                                AndroidColor.WHITE
-                            }
-                            subtitleView?.setStyle(
-                                CaptionStyleCompat(
-                                    subFg,
-                                    AndroidColor.TRANSPARENT,
-                                    AndroidColor.TRANSPARENT,
-                                    CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
-                                    AndroidColor.BLACK,
-                                    null
-                                )
-                            )
-                        }
-                    },
-                    update = { view -> view.player = exoPlayer },
-                    modifier = surfaceModifier
-                )
-            } else {
-                CinematicArtworkCanvas(
-                    primary = title.artPrimary,
-                    secondary = title.artSecondary,
-                    highlight = title.artHighlight,
-                    modifier = surfaceModifier,
-                    imageUrl = title.backdropUrl ?: title.posterUrl
-                )
             }
         }
     }
@@ -680,56 +643,305 @@ fun PlayerHudScreen(
         runCatching { context.startActivity(Intent.createChooser(fallback, "Play Video With")) }
     }
 
-    // MODE 1: OS System Picture-in-Picture — pure full-bleed video with ZERO HUD chrome
-    if (isInPip) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            videoSurface(Modifier.fillMaxSize())
-        }
-        return
-    }
+    // SINGLE ROOT CONTAINER — One permanently mounted AndroidView(PlayerView) that NEVER changes parent!
+    // Eliminates Compose 1.7 AndroidViewHolder "already has a parent" crash across rotation, OS PiP, and Mini-PiP.
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val screenW = maxWidth
+        val screenH = maxHeight
+        val statusTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+        val navBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
 
-    // MODE 2: In-App Floating Mini-PiP (256dp 16:9 card with -10s/Play/+10s, Expand, Close)
-    if (isMinimized) {
-        var appeared by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { appeared = true }
-        val miniScale by animateFloatAsState(
-            targetValue = if (appeared) 1f else 1.25f,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
-            label = "mini_pip_scale"
-        )
-        Box(modifier = Modifier.fillMaxSize()) {
+        val miniW = (screenW * 0.72f).coerceIn(264.dp, 304.dp)
+        val miniH = miniW * 9f / 16f
+        val miniBaseX = (screenW - miniW - 12.dp).coerceAtLeast(12.dp)
+        val miniBaseY = (screenH - miniH - navBottomDp - 86.dp).coerceAtLeast(statusTopDp + 12.dp)
+
+        val portraitVideoH = (screenW * 9f / 16f).coerceAtMost(screenH * 0.48f)
+        val portraitCenterY = ((screenH - portraitVideoH) / 2f).coerceAtLeast(statusTopDp + 56.dp)
+        val portraitTopY = statusTopDp + 58.dp
+
+        val dragFraction = if (!isMinimized && !isInPip) {
+            (animatedDragY / with(density) { 280.dp.toPx() }).coerceIn(0f, 1f)
+        } else 0f
+
+        val baseW: Dp
+        val baseH: Dp
+        val baseX: Dp
+        val baseY: Dp
+        val baseCorner: Dp
+
+        when {
+            isInPip -> {
+                baseW = screenW
+                baseH = screenH
+                baseX = 0.dp
+                baseY = 0.dp
+                baseCorner = 0.dp
+            }
+            isMinimized -> {
+                baseW = miniW
+                baseH = miniH
+                baseX = miniBaseX
+                baseY = miniBaseY
+                baseCorner = 16.dp
+            }
+            isLandscape -> {
+                baseW = lerp(screenW, miniW, dragFraction)
+                baseH = lerp(screenH, miniH, dragFraction)
+                baseX = lerp(0.dp, miniBaseX, dragFraction)
+                baseY = lerp(0.dp, miniBaseY, dragFraction)
+                baseCorner = lerp(0.dp, 16.dp, dragFraction)
+            }
+            else -> {
+                val restingY = if (portraitTab == PortraitPanelTab.NONE) portraitCenterY else portraitTopY
+                baseW = lerp(screenW, miniW, dragFraction)
+                baseH = lerp(portraitVideoH, miniH, dragFraction)
+                baseX = lerp(0.dp, miniBaseX, dragFraction)
+                baseY = lerp(restingY, miniBaseY, dragFraction)
+                baseCorner = lerp(0.dp, 16.dp, dragFraction)
+            }
+        }
+
+        val layoutSpring = spring<Dp>(dampingRatio = 0.86f, stiffness = 420f)
+        val videoW by animateDpAsState(targetValue = baseW, animationSpec = layoutSpring, label = "vid_w")
+        val videoH by animateDpAsState(targetValue = baseH, animationSpec = layoutSpring, label = "vid_h")
+        val videoX by animateDpAsState(targetValue = baseX, animationSpec = layoutSpring, label = "vid_x")
+        val videoY by animateDpAsState(targetValue = baseY, animationSpec = layoutSpring, label = "vid_y")
+        val videoCorner by animateDpAsState(targetValue = baseCorner, animationSpec = layoutSpring, label = "vid_corner")
+
+        val minimizeThresholdPx = with(density) { 100.dp.toPx() }
+        val maxMiniDragXNeg = with(density) { -(miniBaseX - 12.dp).coerceAtLeast(0.dp).toPx() }
+        val maxMiniDragYNeg = with(density) { -(miniBaseY - statusTopDp - 12.dp).coerceAtLeast(0.dp).toPx() }
+        val maxMiniDragYPos = with(density) { 56.dp.toPx() }
+
+        // 1. PURE BLACK BACKDROP (only when full player is active; fades smoothly as you pull down to Mini-PiP)
+        if (!isMinimized) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 12.dp, bottom = 86.dp)
-                    .offset { IntOffset(miniOffsetX.roundToInt(), miniOffsetY.roundToInt()) }
-                    .graphicsLayer {
-                        scaleX = miniScale
-                        scaleY = miniScale
-                    }
-                    .width(256.dp)
-                    .aspectRatio(16f / 9f)
-                    .shadow(18.dp, RoundedCornerShape(14.dp))
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black)
-                    .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            miniOffsetX = (miniOffsetX + dragAmount.x).coerceIn(-460f, 12f)
-                            miniOffsetY = (miniOffsetY + dragAmount.y).coerceIn(-1200f, 60f)
-                        }
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = (1f - dragFraction * 0.92f).coerceIn(0f, 1f)))
+                    .pointerInput(isInPip, isLandscape) {
+                        if (isInPip) return@pointerInput
+                        detectVerticalDragGestures(
+                            onDragStart = { isDraggingDown = true },
+                            onDragEnd = {
+                                isDraggingDown = false
+                                if (dragDownOffsetPx >= minimizeThresholdPx) {
+                                    dragDownOffsetPx = 0f
+                                    miniOffsetX = 0f
+                                    miniOffsetY = 0f
+                                    miniHudVisible = true
+                                    portraitTab = PortraitPanelTab.NONE
+                                    appState.isPlayerMinimized = true
+                                } else {
+                                    dragDownOffsetPx = 0f
+                                }
+                            },
+                            onDragCancel = {
+                                isDraggingDown = false
+                                dragDownOffsetPx = 0f
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                if (dragAmount > 0f || dragDownOffsetPx > 0f) {
+                                    dragDownOffsetPx = (dragDownOffsetPx + dragAmount).coerceAtLeast(0f)
+                                }
+                            }
+                        )
                     }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
-                        miniHudVisible = !miniHudVisible
+                        if (activeTrackSheet != TrackSheetMode.NONE) {
+                            activeTrackSheet = TrackSheetMode.NONE
+                        } else if (!isInPip) {
+                            hudVisible = !hudVisible
+                        }
                     }
-            ) {
-                videoSurface(Modifier.fillMaxSize())
-                androidx.compose.animation.AnimatedVisibility(
+            )
+        }
+
+        // 2. SINGLE PERMANENT VIDEO VIEWPORT (NEVER unmounted or moved across branches!)
+        val extraMiniX = if (isMinimized) miniOffsetX.roundToInt() else 0
+        val extraMiniY = if (isMinimized) miniOffsetY.roundToInt() else 0
+        val videoShape = RoundedCornerShape(videoCorner)
+
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        x = with(density) { videoX.roundToPx() } + extraMiniX,
+                        y = with(density) { videoY.roundToPx() } + extraMiniY
+                    )
+                }
+                .width(videoW)
+                .height(videoH)
+                .then(
+                    if (isMinimized) {
+                        Modifier
+                            .shadow(18.dp, videoShape)
+                            .clip(videoShape)
+                            .background(Color.Black)
+                            .border(0.8.dp, Color.White.copy(alpha = 0.20f), videoShape)
+                            .pointerInput(maxMiniDragXNeg, maxMiniDragYNeg) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    miniOffsetX = (miniOffsetX + dragAmount.x).coerceIn(maxMiniDragXNeg, 0f)
+                                    miniOffsetY = (miniOffsetY + dragAmount.y).coerceIn(maxMiniDragYNeg, maxMiniDragYPos)
+                                }
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                miniHudVisible = !miniHudVisible
+                            }
+                    } else {
+                        Modifier
+                            .clip(videoShape)
+                            .background(Color.Black)
+                            .pointerInput(isInPip, isLandscape) {
+                                if (isInPip) return@pointerInput
+                                detectVerticalDragGestures(
+                                    onDragStart = { isDraggingDown = true },
+                                    onDragEnd = {
+                                        isDraggingDown = false
+                                        if (dragDownOffsetPx >= minimizeThresholdPx) {
+                                            dragDownOffsetPx = 0f
+                                            miniOffsetX = 0f
+                                            miniOffsetY = 0f
+                                            miniHudVisible = true
+                                            portraitTab = PortraitPanelTab.NONE
+                                            appState.isPlayerMinimized = true
+                                        } else {
+                                            dragDownOffsetPx = 0f
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        isDraggingDown = false
+                                        dragDownOffsetPx = 0f
+                                    },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        if (dragAmount > 0f || dragDownOffsetPx > 0f) {
+                                            dragDownOffsetPx = (dragDownOffsetPx + dragAmount).coerceAtLeast(0f)
+                                        }
+                                    }
+                                )
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (activeTrackSheet != TrackSheetMode.NONE) {
+                                    activeTrackSheet = TrackSheetMode.NONE
+                                } else if (!isInPip) {
+                                    hudVisible = !hudVisible
+                                }
+                            }
+                    }
+                )
+        ) {
+            if (exoPlayer != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            player = exoPlayer
+                            val subFg = if (isHdrContent) {
+                                HdrHeadroomController.dimHdrSubtitleColor(AndroidColor.WHITE)
+                            } else {
+                                AndroidColor.WHITE
+                            }
+                            subtitleView?.setStyle(
+                                CaptionStyleCompat(
+                                    subFg,
+                                    AndroidColor.TRANSPARENT,
+                                    AndroidColor.TRANSPARENT,
+                                    CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                                    AndroidColor.BLACK,
+                                    null
+                                )
+                            )
+                        }
+                    },
+                    update = { view ->
+                        if (view.player !== exoPlayer) {
+                            view.player = exoPlayer
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                CinematicArtworkCanvas(
+                    primary = title.artPrimary,
+                    secondary = title.artSecondary,
+                    highlight = title.artHighlight,
+                    modifier = Modifier.fillMaxSize(),
+                    imageUrl = title.backdropUrl ?: title.posterUrl
+                )
+            }
+
+            // Center Transport Controls directly on the video viewport (Portrait & Landscape, hidden during drag/OS PiP)
+            if (!isInPip && !isMinimized) {
+                AnimatedVisibility(
+                    visible = hudVisible && dragFraction < 0.08f,
+                    enter = fadeIn(AppleTVMotion.quickTween()),
+                    exit = fadeOut(AppleTVMotion.quickTween()),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.24f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 38.dp else 30.dp)
+                        ) {
+                            PlayerCircleButton(
+                                iconRes = R.drawable.ic_player_rewind,
+                                contentDescription = "Rewind 10s",
+                                size = if (isLandscape) 60.dp else 58.dp,
+                                containerAlpha = 0.78f,
+                                onClick = {
+                                    val target = (positionMs - 10_000L).coerceAtLeast(0L)
+                                    exoPlayer?.seekTo(target)
+                                    positionMs = target
+                                }
+                            )
+                            PlayerCircleButton(
+                                iconRes = if (isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                size = if (isLandscape) 86.dp else 82.dp,
+                                containerAlpha = 0.82f,
+                                onClick = {
+                                    if (exoPlayer != null) {
+                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                    } else {
+                                        isPlaying = !isPlaying
+                                    }
+                                }
+                            )
+                            PlayerCircleButton(
+                                iconRes = R.drawable.ic_player_forward,
+                                contentDescription = "Forward 10s",
+                                size = if (isLandscape) 60.dp else 58.dp,
+                                containerAlpha = 0.78f,
+                                onClick = {
+                                    val target = (positionMs + 10_000L).coerceAtMost(durationMs)
+                                    exoPlayer?.seekTo(target)
+                                    positionMs = target
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Mini-PiP Overlay Controls (only when minimized)
+            if (isMinimized) {
+                AnimatedVisibility(
                     visible = miniHudVisible,
                     enter = fadeIn(AppleTVMotion.quickTween()),
                     exit = fadeOut(AppleTVMotion.quickTween()),
@@ -738,7 +950,7 @@ fun PlayerHudScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.36f))
+                            .background(Color.Black.copy(alpha = 0.34f))
                             .padding(8.dp)
                     ) {
                         PlayerCircleButton(
@@ -800,61 +1012,22 @@ fun PlayerHudScreen(
                 }
             }
         }
-        return
-    }
 
-    val minimizeThresholdPx = with(density) { 100.dp.toPx() }
-    val swipeDownModifier = Modifier.pointerInput(Unit) {
-        detectVerticalDragGestures(
-            onDragStart = { isDraggingDown = true },
-            onDragEnd = {
-                isDraggingDown = false
-                if (dragDownOffsetPx >= minimizeThresholdPx) {
-                    dragDownOffsetPx = 0f
-                    miniOffsetX = 0f
-                    miniOffsetY = 0f
-                    miniHudVisible = true
-                    appState.isPlayerMinimized = true
-                } else {
-                    dragDownOffsetPx = 0f
-                }
-            },
-            onDragCancel = {
-                isDraggingDown = false
-                dragDownOffsetPx = 0f
-            },
-            onVerticalDrag = { _, dragAmount ->
-                if (dragAmount > 0f || dragDownOffsetPx > 0f) {
-                    dragDownOffsetPx = (dragDownOffsetPx + dragAmount).coerceAtLeast(0f)
-                }
-            }
-        )
-    }
+        // 3. PORTRAIT HUD CHROME (Matches official Apple TV 1000150053 & 1000150054)
+        if (!isInPip && !isMinimized && !isLandscape) {
+            val hudAlpha = (1f - dragFraction * 2.5f).coerceIn(0f, 1f)
 
-    val dragFraction = (animatedDragY / with(density) { 360.dp.toPx() }).coerceIn(0f, 1f)
-    val dragScale = 1f - (dragFraction * 0.28f)
-
-    // MODE 3A: PORTRAIT — Authentic Apple TV Vertical Player
-    if (!isLandscape) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = (1f - dragFraction * 0.85f).coerceIn(0.15f, 1f)))
-                .graphicsLayer {
-                    translationY = animatedDragY * 0.72f
-                    scaleX = dragScale
-                    scaleY = dragScale
-                    shape = RoundedCornerShape((dragFraction * 28f).dp)
-                    clip = dragFraction > 0.01f
-                }
-        ) {
-            Column(
+            // Top Bar pinned to top
+            AnimatedVisibility(
+                visible = hudVisible && hudAlpha > 0.05f,
+                enter = fadeIn(AppleTVMotion.quickTween()),
+                exit = fadeOut(AppleTVMotion.quickTween()),
                 modifier = Modifier
-                    .fillMaxSize()
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
                     .statusBarsPadding()
-                    .navigationBarsPadding()
+                    .graphicsLayer { alpha = hudAlpha }
             ) {
-                // Top Bar (matches 1000150053 / 1000150054): X + PiP on left | Cast + Share + Mute on right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -900,85 +1073,25 @@ fun PlayerHudScreen(
                         )
                     }
                 }
+            }
 
-                // Video Viewport (Swipe down here to dock into live In-App Mini-PiP!)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .then(swipeDownModifier)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            if (activeTrackSheet != TrackSheetMode.NONE) activeTrackSheet = TrackSheetMode.NONE
-                            else hudVisible = !hudVisible
-                        }
-                ) {
-                    videoSurface(Modifier.fillMaxSize())
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = hudVisible,
-                        enter = fadeIn(AppleTVMotion.quickTween()),
-                        exit = fadeOut(AppleTVMotion.quickTween()),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.28f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(28.dp)
-                            ) {
-                                PlayerCircleButton(
-                                    iconRes = R.drawable.ic_player_rewind,
-                                    contentDescription = "Rewind 10s",
-                                    size = 46.dp,
-                                    onClick = {
-                                        val target = (positionMs - 10_000L).coerceAtLeast(0L)
-                                        exoPlayer?.seekTo(target)
-                                        positionMs = target
-                                    }
-                                )
-                                PlayerCircleButton(
-                                    iconRes = if (isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                                    contentDescription = if (isPlaying) "Pause" else "Play",
-                                    size = 58.dp,
-                                    onClick = {
-                                        if (exoPlayer != null) {
-                                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                        } else {
-                                            isPlaying = !isPlaying
-                                        }
-                                    }
-                                )
-                                PlayerCircleButton(
-                                    iconRes = R.drawable.ic_player_forward,
-                                    contentDescription = "Forward 10s",
-                                    size = 46.dp,
-                                    onClick = {
-                                        val target = (positionMs + 10_000L).coerceAtMost(durationMs)
-                                        exoPlayer?.seekTo(target)
-                                        positionMs = target
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Bottom Controls + Scrollable Info / Continue Watching Area (matches 1000150053 & 1000150054)
+            // DEFAULT PORTRAIT BOTTOM CLUSTER (anchored to bottom of screen when Info/CW is closed, matching 1000150053)
+            AnimatedVisibility(
+                visible = portraitTab == PortraitPanelTab.NONE && hudVisible && hudAlpha > 0.05f,
+                enter = fadeIn(AppleTVMotion.quickTween()),
+                exit = fadeOut(AppleTVMotion.quickTween()),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .graphicsLayer { alpha = hudAlpha }
+            ) {
                 Column(
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Title + Audio & Subtitles buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -988,15 +1101,16 @@ fun PlayerHudScreen(
                             Text(
                                 text = sidecarStatus ?: episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${it.title}" }
                                     ?: title.category,
-                                color = Color.White.copy(alpha = 0.72f),
-                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.78f),
+                                style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = title.title,
                                 color = Color.White,
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1023,32 +1137,67 @@ fun PlayerHudScreen(
                         }
                     }
 
-                    // Scrubber & Timestamps
-                    Column {
-                        Slider(
-                            value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                            onValueChange = { frac ->
+                    // Inline Timestamps + Sleek Thin Apple TV Capsule Scrubber (matches 1000150053)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = formatMs(positionMs),
+                            color = Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        AppleTvScrubber(
+                            fraction = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                            onSeekFraction = { frac ->
                                 val target = (durationMs * frac).toLong()
                                 exoPlayer?.seekTo(target)
                                 positionMs = target
                             },
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = Color.White,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.weight(1f)
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(formatMs(positionMs), color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall)
-                            Text("-${formatMs((durationMs - positionMs).coerceAtLeast(0L))}", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall)
-                        }
+                        Text(
+                            text = "-${formatMs((durationMs - positionMs).coerceAtLeast(0L))}",
+                            color = Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
 
-                    // Apple TV Portrait Tabs: Info | Continue Watching
+                    // Info | Continue Watching pills
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HudTogglePill(
+                            label = "Info",
+                            active = false,
+                            onClick = { portraitTab = PortraitPanelTab.INFO }
+                        )
+                        HudTogglePill(
+                            label = "Continue Watching",
+                            active = false,
+                            onClick = { portraitTab = PortraitPanelTab.CONTINUE_WATCHING }
+                        )
+                    }
+                }
+            }
+
+            // PORTRAIT INFO / CONTINUE WATCHING DRAWER (directly below shifted-up video, matching 1000150054)
+            AnimatedVisibility(
+                visible = portraitTab != PortraitPanelTab.NONE && hudAlpha > 0.05f,
+                enter = fadeIn(AppleTVMotion.quickTween()),
+                exit = fadeOut(AppleTVMotion.quickTween()),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = (portraitTopY + portraitVideoH + 14.dp).coerceAtMost(screenH * 0.55f))
+                    .navigationBarsPadding()
+                    .graphicsLayer { alpha = hudAlpha }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         HudTogglePill(
                             label = "Info",
@@ -1071,10 +1220,16 @@ fun PlayerHudScreen(
                             ?.takeIf { it.isNotBlank() && it != title.fileName }
                             ?: title.synopsis.takeIf { it.isNotBlank() }
                             ?: "${title.title} (${title.year})"
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = title.title,
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text(
                                 text = effectiveSynopsis,
-                                color = Color.White.copy(alpha = 0.88f),
+                                color = Color.White.copy(alpha = 0.86f),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             TechBadgeRow(
@@ -1084,6 +1239,7 @@ fun PlayerHudScreen(
                                 badges = title.badges,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            Spacer(Modifier.height(2.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1091,12 +1247,13 @@ fun PlayerHudScreen(
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
+                                        .height(46.dp)
                                         .clip(AppleTVRadii.Pill)
-                                        .background(Color(0xFF1F1F23))
+                                        .background(Color(0xFF242426))
                                         .clickable {
                                             exoPlayer?.seekTo(0L)
                                             positionMs = 0L
+                                            portraitTab = PortraitPanelTab.NONE
                                         },
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
@@ -1107,16 +1264,17 @@ fun PlayerHudScreen(
                                         tint = Color.White,
                                         modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(Modifier.width(7.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text("From Beginning", color = Color.White, style = MaterialTheme.typography.labelLarge)
                                 }
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
+                                        .height(46.dp)
                                         .clip(AppleTVRadii.Pill)
-                                        .background(Color(0xFF1F1F23))
+                                        .background(Color(0xFF242426))
                                         .clickable {
+                                            portraitTab = PortraitPanelTab.NONE
                                             appState.isPlayerMinimized = true
                                             appState.pushRoute(AppRoute.ShowDetail(title))
                                         },
@@ -1129,7 +1287,7 @@ fun PlayerHudScreen(
                                         tint = Color.White,
                                         modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(Modifier.width(7.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text("More Info", color = Color.White, style = MaterialTheme.typography.labelLarge)
                                 }
                             }
@@ -1174,6 +1332,7 @@ fun PlayerHudScreen(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable {
+                                                portraitTab = PortraitPanelTab.NONE
                                                 appState.activeOverlay = com.appletv.clone.data.AppOverlay.Player(title, ep)
                                             }
                                             .padding(vertical = 2.dp),
@@ -1185,7 +1344,7 @@ fun PlayerHudScreen(
                                             secondary = title.artSecondary,
                                             highlight = title.artHighlight,
                                             modifier = Modifier
-                                                .width(104.dp)
+                                                .width(108.dp)
                                                 .aspectRatio(16f / 9f)
                                                 .clip(RoundedCornerShape(8.dp)),
                                             imageUrl = ep.stillUrl ?: title.backdropUrl ?: title.posterUrl
@@ -1212,7 +1371,10 @@ fun PlayerHudScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .clickable { onSwitchTitle(nextItem) }
+                                            .clickable {
+                                                portraitTab = PortraitPanelTab.NONE
+                                                onSwitchTitle(nextItem)
+                                            }
                                             .padding(vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1222,7 +1384,7 @@ fun PlayerHudScreen(
                                             secondary = nextItem.artSecondary,
                                             highlight = nextItem.artHighlight,
                                             modifier = Modifier
-                                                .width(104.dp)
+                                                .width(108.dp)
                                                 .aspectRatio(16f / 9f)
                                                 .clip(RoundedCornerShape(8.dp)),
                                             imageUrl = nextItem.backdropUrl ?: nextItem.posterUrl
@@ -1250,6 +1412,7 @@ fun PlayerHudScreen(
                 }
             }
 
+            // Full-width bottom sheet for Audio & Subtitles in Portrait
             if (activeTrackSheet != TrackSheetMode.NONE) {
                 Box(
                     modifier = Modifier
@@ -1284,215 +1447,113 @@ fun PlayerHudScreen(
                 }
             }
         }
-        return
-    }
 
-    // MODE 3B: IMMERSIVE LANDSCAPE — True Full-Screen (System Bars Hidden!) + Pull-Down to In-App Mini-PiP
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = (1f - dragFraction * 0.85f).coerceIn(0.15f, 1f)))
-            .graphicsLayer {
-                translationY = animatedDragY * 0.72f
-                scaleX = dragScale
-                scaleY = dragScale
-                shape = RoundedCornerShape((dragFraction * 28f).dp)
-                clip = dragFraction > 0.01f
-            }
-            .then(swipeDownModifier)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                if (activeTrackSheet != TrackSheetMode.NONE) {
-                    activeTrackSheet = TrackSheetMode.NONE
-                } else {
-                    hudVisible = !hudVisible
-                }
-            }
-    ) {
-        videoSurface(Modifier.fillMaxSize())
-
-        AnimatedVisibility(
-            visible = hudVisible,
-            enter = fadeIn(AppleTVMotion.quickTween()),
-            exit = fadeOut(AppleTVMotion.quickTween()),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
+        // 4. LANDSCAPE IMMERSIVE HUD CHROME
+        if (!isInPip && !isMinimized && isLandscape) {
+            val hudAlpha = (1f - dragFraction * 2.5f).coerceIn(0f, 1f)
+            AnimatedVisibility(
+                visible = hudVisible && hudAlpha > 0.05f,
+                enter = fadeIn(AppleTVMotion.quickTween()),
+                exit = fadeOut(AppleTVMotion.quickTween()),
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.36f))
-                    .padding(horizontal = 28.dp, vertical = 18.dp)
+                    .graphicsLayer { alpha = hudAlpha }
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .fillMaxSize()
+                        .padding(horizontal = 28.dp, vertical = 18.dp)
                 ) {
                     Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        PlayerCircleButton(
-                            iconRes = R.drawable.ic_player_exit,
-                            contentDescription = "Close",
-                            onClick = onExit
-                        )
-                        PlayerCircleButton(
-                            iconRes = R.drawable.ic_sf_pip_enter,
-                            contentDescription = "Picture in Picture",
-                            onClick = { enterSystemPip() }
-                        )
-                        Column {
-                            Text(
-                                text = title.title,
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                            Text(
-                                text = sidecarStatus ?: episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${it.title}" }
-                                    ?: when {
-                                        isDriveStream -> "Google Drive · ${title.fileName ?: "Stream"}"
-                                        hasPlayableMedia -> title.fileName ?: "Stream"
-                                        else -> "Preview Mode"
-                                    },
-                                color = Color.White.copy(alpha = 0.72f),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HudTogglePill(
-                            label = if (hdrLockEnabled) "HDR Lock On" else "HDR Lock",
-                            active = hdrLockEnabled,
-                            onClick = { hdrLockEnabled = !hdrLockEnabled }
-                        )
-                        HudTogglePill(
-                            label = if (dialogueBoostEnabled) "Dialogue +" else "Dialogue",
-                            active = dialogueBoostEnabled,
-                            onClick = { dialogueBoostEnabled = !dialogueBoostEnabled }
-                        )
-                        if (hasPlayableMedia) {
-                            HudTogglePill(
-                                label = "Next Player",
-                                active = true,
-                                onClick = { launchExternalNextPlayer() }
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(36.dp)
-                ) {
-                    PlayerCircleButton(
-                        iconRes = R.drawable.ic_player_rewind,
-                        contentDescription = "Rewind 10s",
-                        size = 52.dp,
-                        onClick = {
-                            val target = (positionMs - 10_000L).coerceAtLeast(0L)
-                            exoPlayer?.seekTo(target)
-                            positionMs = target
-                        }
-                    )
-                    PlayerCircleButton(
-                        iconRes = if (isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        size = 64.dp,
-                        onClick = {
-                            if (exoPlayer != null) {
-                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                            } else {
-                                isPlaying = !isPlaying
-                            }
-                        }
-                    )
-                    PlayerCircleButton(
-                        iconRes = R.drawable.ic_player_forward,
-                        contentDescription = "Forward 10s",
-                        size = 52.dp,
-                        onClick = {
-                            val target = (positionMs + 10_000L).coerceAtMost(durationMs)
-                            exoPlayer?.seekTo(target)
-                            positionMs = target
-                        }
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                ) {
-                    Slider(
-                        value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                        onValueChange = { frac ->
-                            val target = (durationMs * frac).toLong()
-                            exoPlayer?.seekTo(target)
-                            positionMs = target
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.28f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = formatMs(positionMs),
-                            color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelMedium
-                        )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (hasPlayableMedia) {
-                                PlayerCircleButton(
-                                    iconRes = R.drawable.ic_player_language,
-                                    contentDescription = "Audio Tracks",
-                                    size = 38.dp,
-                                    onClick = {
-                                        activeTrackSheet = if (activeTrackSheet == TrackSheetMode.AUDIO) TrackSheetMode.NONE else TrackSheetMode.AUDIO
-                                    }
-                                )
-                                PlayerCircleButton(
-                                    iconRes = R.drawable.ic_player_subtitles,
-                                    contentDescription = "Subtitles",
-                                    size = 38.dp,
-                                    onClick = {
-                                        activeTrackSheet = if (activeTrackSheet == TrackSheetMode.SUBTITLES) TrackSheetMode.NONE else TrackSheetMode.SUBTITLES
-                                    }
-                                )
-                            }
                             PlayerCircleButton(
-                                iconRes = R.drawable.ic_sf_fullscreen,
-                                contentDescription = "Exit Full Screen",
+                                iconRes = R.drawable.ic_player_exit,
+                                contentDescription = "Close",
                                 size = 38.dp,
-                                onClick = { manualLandscape = false }
+                                onClick = onExit
                             )
                             PlayerCircleButton(
-                                iconRes = if (isMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high,
-                                contentDescription = "Mute",
+                                iconRes = R.drawable.ic_sf_pip_enter,
+                                contentDescription = "Picture in Picture",
                                 size = 38.dp,
-                                onClick = {
-                                    isMuted = !isMuted
-                                    exoPlayer?.volume = if (isMuted) 0f else 1f
-                                }
+                                onClick = { enterSystemPip() }
+                            )
+                            Column {
+                                Text(
+                                    text = title.title,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                                Text(
+                                    text = sidecarStatus ?: episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${it.title}" }
+                                        ?: when {
+                                            isDriveStream -> "Google Drive · ${title.fileName ?: "Stream"}"
+                                            hasPlayableMedia -> title.fileName ?: "Stream"
+                                            else -> "Preview Mode"
+                                        },
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HudTogglePill(
+                                label = if (hdrLockEnabled) "HDR Lock On" else "HDR Lock",
+                                active = hdrLockEnabled,
+                                onClick = { hdrLockEnabled = !hdrLockEnabled }
+                            )
+                            HudTogglePill(
+                                label = if (dialogueBoostEnabled) "Dialogue +" else "Dialogue",
+                                active = dialogueBoostEnabled,
+                                onClick = { dialogueBoostEnabled = !dialogueBoostEnabled }
+                            )
+                            if (hasPlayableMedia) {
+                                HudTogglePill(
+                                    label = "Next Player",
+                                    active = false,
+                                    onClick = { launchExternalNextPlayer() }
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = formatMs(positionMs),
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            AppleTvScrubber(
+                                fraction = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                                onSeekFraction = { frac ->
+                                    val target = (durationMs * frac).toLong()
+                                    exoPlayer?.seekTo(target)
+                                    positionMs = target
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = "-${formatMs((durationMs - positionMs).coerceAtLeast(0L))}",
@@ -1500,27 +1561,128 @@ fun PlayerHudScreen(
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (hasPlayableMedia) {
+                                    PlayerCircleButton(
+                                        iconRes = R.drawable.ic_player_language,
+                                        contentDescription = "Audio Tracks",
+                                        size = 38.dp,
+                                        onClick = {
+                                            activeTrackSheet = if (activeTrackSheet == TrackSheetMode.AUDIO) TrackSheetMode.NONE else TrackSheetMode.AUDIO
+                                        }
+                                    )
+                                    PlayerCircleButton(
+                                        iconRes = R.drawable.ic_player_subtitles,
+                                        contentDescription = "Subtitles",
+                                        size = 38.dp,
+                                        onClick = {
+                                            activeTrackSheet = if (activeTrackSheet == TrackSheetMode.SUBTITLES) TrackSheetMode.NONE else TrackSheetMode.SUBTITLES
+                                        }
+                                    )
+                                }
+                                PlayerCircleButton(
+                                    iconRes = R.drawable.ic_sf_fullscreen,
+                                    contentDescription = "Exit Full Screen",
+                                    size = 38.dp,
+                                    onClick = { manualLandscape = false }
+                                )
+                                PlayerCircleButton(
+                                    iconRes = if (isMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high,
+                                    contentDescription = "Mute",
+                                    size = 38.dp,
+                                    onClick = {
+                                        isMuted = !isMuted
+                                        exoPlayer?.volume = if (isMuted) 0f else 1f
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        if (activeTrackSheet != TrackSheetMode.NONE) {
-            TrackPickerPopover(
-                mode = activeTrackSheet,
-                audioTracks = audioTracks,
-                subtitleTracks = subtitleTracks,
-                subtitlesDisabled = subtitlesDisabled,
-                onSelectAudio = ::applyAudioTrack,
-                onSelectSubtitle = ::applySubtitleTrack,
-                onPickSidecar = {
-                    subtitlePickerLauncher.launch(
-                        arrayOf("application/x-subrip", "text/vtt", "text/plain", "application/octet-stream", "*/*")
-                    )
-                },
+            if (activeTrackSheet != TrackSheetMode.NONE) {
+                TrackPickerPopover(
+                    mode = activeTrackSheet,
+                    audioTracks = audioTracks,
+                    subtitleTracks = subtitleTracks,
+                    subtitlesDisabled = subtitlesDisabled,
+                    onSelectAudio = ::applyAudioTrack,
+                    onSelectSubtitle = ::applySubtitleTrack,
+                    onPickSidecar = {
+                        subtitlePickerLauncher.launch(
+                            arrayOf("application/x-subrip", "text/vtt", "text/plain", "application/octet-stream", "*/*")
+                        )
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 28.dp, bottom = 84.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppleTvScrubber(
+    fraction: Float,
+    onSeekFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var trackWidthPx by remember { mutableIntStateOf(1) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    val clamped = fraction.coerceIn(0f, 1f)
+    val barHeight by animateDpAsState(
+        targetValue = if (isScrubbing) 8.dp else 5.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 450f),
+        label = "scrub_h"
+    )
+
+    Box(
+        modifier = modifier
+            .height(26.dp)
+            .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
+                    onSeekFraction(frac)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { isScrubbing = true },
+                    onDragEnd = { isScrubbing = false },
+                    onDragCancel = { isScrubbing = false },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
+                        onSeekFraction(frac)
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(barHeight)
+                .clip(AppleTVRadii.Pill)
+                .background(Color.White.copy(alpha = 0.24f))
+        ) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 28.dp, bottom = 84.dp)
+                    .fillMaxWidth(clamped.coerceAtLeast(0.015f))
+                    .height(barHeight)
+                    .clip(AppleTVRadii.Pill)
+                    .background(Color.White)
             )
         }
     }
@@ -1716,18 +1878,18 @@ private fun HudTogglePill(
 ) {
     Box(
         modifier = Modifier
-            .height(32.dp)
+            .height(34.dp)
             .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
             .clip(AppleTVRadii.Pill)
-            .background(if (active) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.18f))
+            .background(if (active) Color.White else Color(0xFF28282B).copy(alpha = 0.88f))
             .clickable { onClick() }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = if (active) Color.Black else Color.White,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
         )
     }
 }
@@ -1737,6 +1899,7 @@ private fun PlayerCircleButton(
     @DrawableRes iconRes: Int,
     contentDescription: String,
     size: Dp = 42.dp,
+    containerAlpha: Float = 0.82f,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1745,7 +1908,8 @@ private fun PlayerCircleButton(
             .size(size)
             .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.45f))
+            .background(Color(0xFF28282B).copy(alpha = containerAlpha))
+            .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {

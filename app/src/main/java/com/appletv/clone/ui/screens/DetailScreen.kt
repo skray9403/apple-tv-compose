@@ -239,7 +239,6 @@ fun DetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            AppleTvCircleBadge()
                             Text(
                                 text = "${title.category} · ${resolvedTitle.genre}",
                                 color = Color.White.copy(alpha = 0.88f),
