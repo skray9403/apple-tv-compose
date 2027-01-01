@@ -91,6 +91,7 @@ fun HomeScreen(
         (
             appState.localLibraryTitles.take(4) +
                 appState.driveLibraryTitles.take(4) +
+                appState.mediaServerShelves.flatMap { it.second }.take(4) +
                 appState.traktWatchlistTitles.take(3) +
                 appState.stremioCatalogShelves.flatMap { it.second }.take(3)
             ).distinctBy { it.id }.take(6)
@@ -394,6 +395,24 @@ fun HomeScreen(
                     ) {
                         items(appState.driveLibraryTitles, key = { "drv_${it.id}" }) { item ->
                             PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+                        }
+                    }
+                }
+            }
+
+            appState.mediaServerShelves.forEachIndexed { mIdx, (srvName, srvItems) ->
+                if (srvItems.isNotEmpty()) {
+                    item(key = "media_server_shelf_${mIdx}_$srvName") {
+                        Spacer(Modifier.height(24.dp))
+                        ShelfHeader(title = srvName, onClick = { onOpenSeeAll(srvName, srvItems, false) })
+                        Spacer(Modifier.height(12.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
+                            horizontalArrangement = Arrangement.spacedBy(AppleTVDimensions.CardGap)
+                        ) {
+                            items(srvItems, key = { "srv_${mIdx}_${it.id}" }) { item ->
+                                PosterCarouselCard(item = item, onClick = { onSelectTitle(item) })
+                            }
                         }
                     }
                 }

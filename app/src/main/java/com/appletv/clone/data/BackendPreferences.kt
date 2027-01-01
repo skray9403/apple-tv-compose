@@ -20,6 +20,7 @@ object BackendPreferences {
     private const val KEY_TRAKT_REFRESH_TOKEN = "trakt_refresh_token"
     private const val KEY_TRAKT_TOKEN_EXPIRY = "trakt_token_expiry_ms"
     private const val KEY_STREMIO_ADDONS_JSON = "stremio_addons_json"
+    private const val KEY_MEDIA_SERVERS_JSON = "media_servers_json"
 
     // Milestone 1 (v23): Optional OMDb & MDBList API keys for RT / Metascore / Awards
     private const val KEY_OMDB_API_KEY = "omdb_api_key"
@@ -126,6 +127,18 @@ object BackendPreferences {
     fun saveStremioAddons(context: Context, addons: List<StremioAddon>) {
         prefs(context).edit()
             .putString(KEY_STREMIO_ADDONS_JSON, StremioAddonRepository.serializeAddons(addons))
+            .apply()
+    }
+
+    // Milestone 7 (v29): Self-Hosted Media Servers (Jellyfin / Plex / WebDAV / SMB)
+    fun loadMediaServers(context: Context): List<MediaServerConfig> {
+        val raw = prefs(context).getString(KEY_MEDIA_SERVERS_JSON, "").orEmpty()
+        return MediaServerRepository.deserializeServers(raw)
+    }
+
+    fun saveMediaServers(context: Context, servers: List<MediaServerConfig>) {
+        prefs(context).edit()
+            .putString(KEY_MEDIA_SERVERS_JSON, MediaServerRepository.serializeServers(servers))
             .apply()
     }
 }

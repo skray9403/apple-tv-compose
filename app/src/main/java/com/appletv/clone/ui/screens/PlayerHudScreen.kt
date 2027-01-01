@@ -186,7 +186,10 @@ fun PlayerHudScreen(
     val isInPip = appState.isInPipMode
     val isMinimized = appState.isPlayerMinimized && !isInPip
 
-    val mediaUriString = episode?.localUri ?: title.localUri
+    val offlineCachedUri = remember(title.id, episode?.id, appState.offlineDownloads.size) {
+        appState.resolveOfflineLocalUri(title.id, episode?.id)
+    }
+    val mediaUriString = offlineCachedUri ?: episode?.localUri ?: title.localUri
     val hasPlayableMedia = !mediaUriString.isNullOrBlank()
     val isDriveStream = remember(mediaUriString) {
         mediaUriString?.startsWith("https://www.googleapis.com/drive/v3/files/") == true

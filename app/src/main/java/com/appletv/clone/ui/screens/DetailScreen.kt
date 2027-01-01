@@ -1,5 +1,6 @@
 package com.appletv.clone.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +69,7 @@ import com.appletv.clone.data.CastMember
 import com.appletv.clone.data.EpisodeItem
 import com.appletv.clone.data.ExtraClip
 import com.appletv.clone.data.MediaTitle
+import com.appletv.clone.data.OfflineDownloadStatus
 import com.appletv.clone.data.StremioAddonRepository
 import com.appletv.clone.data.StremioStreamItem
 import com.appletv.clone.data.CinemetaRepository
@@ -390,6 +394,77 @@ fun DetailScreen(
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
+                            }
+                            val heroDownloadTargetEp = seasonEpisodes.firstOrNull()
+                            val heroStreamUrl = heroDownloadTargetEp?.localUri ?: resolvedTitle.localUri
+                            val heroDownloadEntry = appState.getOfflineDownload(resolvedTitle.id, heroDownloadTargetEp?.id)
+                            val canDownloadHero = (!heroStreamUrl.isNullOrBlank() &&
+                                (heroStreamUrl.startsWith("http://", true) || heroStreamUrl.startsWith("https://", true))) ||
+                                heroDownloadEntry != null
+                            if (canDownloadHero) {
+                                val dlStatus = heroDownloadEntry?.status
+                                val dlProgress = heroDownloadEntry?.progressFraction ?: 0f
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when (dlStatus) {
+                                                OfflineDownloadStatus.COMPLETED -> Color(0xFF0A84FF)
+                                                else -> colors.scrimControlBg
+                                            }
+                                        )
+                                        .clickable {
+                                            when (dlStatus) {
+                                                OfflineDownloadStatus.DOWNLOADING, OfflineDownloadStatus.QUEUED -> {
+                                                    appState.cancelOfflineDownload(context, scope, resolvedTitle.id, heroDownloadTargetEp?.id)
+                                                }
+                                                OfflineDownloadStatus.COMPLETED -> {
+                                                    appState.deleteOfflineDownload(context, scope, resolvedTitle.id, heroDownloadTargetEp?.id)
+                                                }
+                                                else -> {
+                                                    appState.startOfflineDownload(context, scope, resolvedTitle, heroDownloadTargetEp)
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (dlStatus == OfflineDownloadStatus.DOWNLOADING || dlStatus == OfflineDownloadStatus.QUEUED) {
+                                        Canvas(modifier = Modifier.size(44.dp)) {
+                                            val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                                            drawArc(
+                                                color = Color.White.copy(alpha = 0.22f),
+                                                startAngle = 0f,
+                                                sweepAngle = 360f,
+                                                useCenter = false,
+                                                style = stroke
+                                            )
+                                            drawArc(
+                                                color = Color(0xFF0A84FF),
+                                                startAngle = -90f,
+                                                sweepAngle = (dlProgress.coerceAtLeast(0.06f)) * 360f,
+                                                useCenter = false,
+                                                style = stroke
+                                            )
+                                        }
+                                        Text(
+                                            text = "${(dlProgress * 100).toInt()}%",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(
+                                                if (dlStatus == OfflineDownloadStatus.COMPLETED) R.drawable.ic_sf_downloads_filled
+                                                else R.drawable.ic_sf_downloads
+                                            ),
+                                            contentDescription = if (dlStatus == OfflineDownloadStatus.COMPLETED) "Downloaded Offline" else "Download Offline",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -820,8 +895,27 @@ fun DetailScreen(
                     style = MaterialTheme.typography.titleMedium
                 )
                 Spacer(Modifier.height(6.dp))
-                EpisodeActionSheetRow(R.drawable.ic_sf_downloads, "Download", colors.accentBlue) {
-                    appState.addDownload(title, ep)
+                val epDl = appState.getOfflineDownload(resolvedTitle.id, ep.id)
+                val epDlLabel = when (epDl?.status) {
+                    OfflineDownloadStatus.DOWNLOADING -> "Downloading ${(epDl.progressFraction * 100).toInt()}% (Tap to Cancel)"
+                    OfflineDownloadStatus.QUEUED -> "Queued for Download (Tap to Cancel)"
+                    OfflineDownloadStatus.COMPLETED -> "Remove Offline Download (${epDl.sizeLabel.ifBlank { "Saved" }})"
+                    OfflineDownloadStatus.FAILED -> "Retry Offline Download"
+                    null -> "Download for Offline"
+                }
+                val epDlTint = if (epDl?.status == OfflineDownloadStatus.COMPLETED) Color(0xFFFF453A) else colors.accentBlue
+                val epDlIcon = if (epDl?.status == OfflineDownloadStatus.COMPLETED) R.drawable.ic_sf_trash else R.drawable.ic_sf_downloads
+                EpisodeActionSheetRow(epDlIcon, epDlLabel, epDlTint) {
+                    when (epDl?.status) {
+                        OfflineDownloadStatus.DOWNLOADING, OfflineDownloadStatus.QUEUED ->
+                            appState.cancelOfflineDownload(context, scope, resolvedTitle.id, ep.id)
+                        OfflineDownloadStatus.COMPLETED ->
+                            appState.deleteOfflineDownload(context, scope, resolvedTitle.id, ep.id)
+                        else -> {
+                            appState.addDownload(resolvedTitle, ep)
+                            appState.startOfflineDownload(context, scope, resolvedTitle, ep)
+                        }
+                    }
                     activeEpisodeForSheet = null
                 }
                 EpisodeActionSheetRow(R.drawable.ic_sf_info_circle, "Go to Episode", colors.primaryText) {

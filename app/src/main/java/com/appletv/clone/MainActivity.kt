@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(pendingWidgetTitleId, appState.localLibraryTitles.size, appState.driveLibraryTitles.size) {
                 val targetId = pendingWidgetTitleId ?: return@LaunchedEffect
-                val match = (appState.localLibraryTitles + appState.driveLibraryTitles + appState.stremioCatalogShelves.flatMap { it.second })
+                val match = (appState.localLibraryTitles + appState.driveLibraryTitles + appState.mediaServerShelves.flatMap { it.second } + appState.stremioCatalogShelves.flatMap { it.second } + appState.downloadedCatalogTitles())
                     .firstOrNull { it.id == targetId }
                 if (match != null) {
                     pendingWidgetTitleId = null
@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
                 appState.loadLocalLibraryCache(this@MainActivity)
                 appState.loadDriveLibraryCache(this@MainActivity)
                 appState.loadPluginCaches(this@MainActivity)
+                appState.loadMediaServersAndDownloads(this@MainActivity)
                 appState.loadPlaybackStore(this@MainActivity)
                 appState.refreshStremioCatalogs()
                 appState.syncBackend(this@MainActivity)

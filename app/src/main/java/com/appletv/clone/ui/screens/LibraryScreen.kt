@@ -64,7 +64,7 @@ import com.appletv.clone.ui.theme.LocalAppleTVColors
 import com.appletv.clone.ui.theme.SFProRoundedFamily
 import kotlinx.coroutines.launch
 
-private enum class LibraryFilter(val label: String) { ALL("All"), PHONE("On Phone"), DRIVE("Google Drive") }
+private enum class LibraryFilter(val label: String) { ALL("All"), PHONE("On Phone"), DRIVE("Google Drive"), SERVERS("Servers"), DOWNLOADS("Downloads") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,11 +111,19 @@ fun LibraryScreen(
         }
     }
 
-    val visibleTitles = remember(activeFilter, appState.localLibraryTitles, appState.driveLibraryTitles) {
+    val serverTitles = remember(appState.mediaServerShelves) {
+        appState.mediaServerShelves.flatMap { it.second }.distinctBy { it.id }
+    }
+    val downloadedTitles = remember(appState.offlineDownloads.size, appState.offlineDownloads.values.toList()) {
+        appState.downloadedCatalogTitles()
+    }
+    val visibleTitles = remember(activeFilter, appState.localLibraryTitles, appState.driveLibraryTitles, serverTitles, downloadedTitles) {
         when (activeFilter) {
-            LibraryFilter.ALL -> (appState.localLibraryTitles + appState.driveLibraryTitles).distinctBy { it.id }
+            LibraryFilter.ALL -> (appState.localLibraryTitles + appState.driveLibraryTitles + serverTitles + downloadedTitles).distinctBy { it.id }
             LibraryFilter.PHONE -> appState.localLibraryTitles
             LibraryFilter.DRIVE -> appState.driveLibraryTitles
+            LibraryFilter.SERVERS -> serverTitles
+            LibraryFilter.DOWNLOADS -> downloadedTitles
         }
     }
 
@@ -199,13 +207,14 @@ fun LibraryScreen(
         }
 
         // Source Filter Pills
-        Row(
+        LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 6.dp),
+                .padding(vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            LibraryFilter.entries.forEach { f ->
+            rowItems(LibraryFilter.entries, key = { it.name }) { f ->
                 val selected = f == activeFilter
                 Box(
                     modifier = Modifier
@@ -259,7 +268,12 @@ fun LibraryScreen(
                         modifier = Modifier.size(44.dp)
                     )
                     Text(
-                        text = if (activeFilter == LibraryFilter.DRIVE) "Connect Google Drive" else "Scan Phone or Google Drive",
+                        text = when (activeFilter) {
+                            LibraryFilter.DRIVE -> "Connect Google Drive"
+                            LibraryFilter.SERVERS -> "Connect Jellyfin, Plex, WebDAV, or SMB"
+                            LibraryFilter.DOWNLOADS -> "No Offline Downloads Yet"
+                            else -> "Scan Phone or Connect Sources"
+                        },
                         color = colors.primaryText,
                         style = MaterialTheme.typography.titleLarge,
                         textAlign = TextAlign.Center

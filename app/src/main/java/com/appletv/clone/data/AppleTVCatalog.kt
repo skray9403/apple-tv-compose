@@ -10,6 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.appletv.clone.BuildConfig
 import com.appletv.clone.ui.theme.AppearanceMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 @Immutable
 data class CastMember(
@@ -259,6 +262,14 @@ class AppleTVAppState {
     var stremioStatusMessage by mutableStateOf("No plugins installed")
     var isSyncingStremio by mutableStateOf(false)
 
+    // Milestone 7 (v29): Self-Hosted Media Servers & Real Offline Downloads
+    var mediaServers by mutableStateOf<List<MediaServerConfig>>(emptyList())
+    var mediaServerShelves by mutableStateOf<List<Pair<String, List<MediaTitle>>>>(emptyList())
+    var isSyncingMediaServers by mutableStateOf(false)
+    var mediaServerStatusMessage by mutableStateOf("No servers connected")
+    val offlineDownloads = mutableStateMapOf<String, OfflineDownloadEntry>()
+    private val activeDownloadJobs = mutableMapOf<String, Job>()
+
     // Phase 4: Persistent Resume Progress, Dynamic Continue Watching & Watched State
     val playbackProgressMap = mutableStateMapOf<String, PlaybackProgressEntry>()
     val watchedTitleIds = mutableStateListOf<String>()
@@ -348,6 +359,7 @@ class AppleTVAppState {
                 letterboxdImportedTitles +
                 traktWatchlistTitles +
                 stremioCatalogShelves.flatMap { it.second } +
+                mediaServerShelves.flatMap { it.second } +
                 emptyList()
             ).associateBy { it.id }
 
@@ -418,6 +430,8 @@ class AppleTVAppState {
             (BackendPreferences.loadTraktAccessToken(context).isNotBlank() || BackendPreferences.loadTraktRefreshToken(context).isNotBlank())
         stremioAddons = BackendPreferences.loadStremioAddons(context)
         stremioStatusMessage = if (stremioAddons.isEmpty()) "No plugins installed" else "${stremioAddons.size} Stremio plugin${if (stremioAddons.size == 1) "" else "s"} installed"
+        mediaServers = BackendPreferences.loadMediaServers(context)
+        mediaServerStatusMessage = if (mediaServers.isEmpty()) "No servers connected" else "${mediaServers.size} server${if (mediaServers.size == 1) "" else "s"} configured"
     }
 
     suspend fun loadPluginCaches(context: Context) {
@@ -686,6 +700,183 @@ class AppleTVAppState {
 
     fun removeDownload(epId: String) {
         downloadedItems.removeAll { it.second.id == epId }
+    }
+
+    suspend fun loadMediaServersAndDownloads(context: Context) {
+        mediaServers = BackendPreferences.loadMediaServers(context)
+        val cachedDownloads = OfflineDownloadManager.loadManifest(context)
+        offlineDownloads.clear()
+        cachedDownloads.forEach { (k, v) -> offlineDownloads[k] = v }
+        if (mediaServers.isNotEmpty()) {
+            syncAllMediaServers(context)
+        }
+    }
+
+    suspend fun addAndSyncMediaServer(context: Context, config: MediaServerConfig) {
+        val updated = (mediaServers.filterNot { it.id == config.id } + config)
+        mediaServers = updated
+        BackendPreferences.saveMediaServers(context, updated)
+        syncAllMediaServers(context)
+    }
+
+    fun removeMediaServer(context: Context, serverId: String) {
+        val updated = mediaServers.filterNot { it.id == serverId }
+        mediaServers = updated
+        BackendPreferences.saveMediaServers(context, updated)
+        mediaServerShelves = mediaServerShelves.filterNot { it.first.contains("($serverId)") }
+        mediaServerStatusMessage = if (updated.isEmpty()) "No servers connected" else "${updated.size} server(s) configured"
+    }
+
+    suspend fun syncAllMediaServers(context: Context) {
+        if (isSyncingMediaServers) return
+        val servers = mediaServers
+        if (servers.isEmpty()) {
+            mediaServerShelves = emptyList()
+            mediaServerStatusMessage = "No servers connected"
+            return
+        }
+        isSyncingMediaServers = true
+        mediaServerStatusMessage = "Syncing ${servers.size} server(s)..."
+        try {
+            val shelves = mutableListOf<Pair<String, List<MediaTitle>>>()
+            var errors = 0
+            servers.forEach { srv ->
+                MediaServerRepository.syncServer(srv).fold(
+                    onSuccess = { items ->
+                        if (items.isNotEmpty()) {
+                            shelves.add("${srv.name} (${srv.type.label})" to items)
+                        }
+                    },
+                    onFailure = {
+                        errors++
+                    }
+                )
+            }
+            mediaServerShelves = shelves
+            val totalItems = shelves.sumOf { it.second.size }
+            mediaServerStatusMessage = when {
+                totalItems > 0 && errors == 0 -> "$totalItems titles synced from ${shelves.size} server(s)"
+                totalItems > 0 -> "$totalItems titles synced ($errors server error)"
+                errors > 0 -> "Server sync failed — check URL/token"
+                else -> "Connected (0 videos found)"
+            }
+        } finally {
+            isSyncingMediaServers = false
+        }
+    }
+
+    fun getOfflineDownload(titleId: String, episodeId: String? = null): OfflineDownloadEntry? {
+        return offlineDownloads[OfflineDownloadManager.canonicalKey(titleId, episodeId)]
+    }
+
+    fun resolveOfflineLocalUri(titleId: String, episodeId: String? = null): String? {
+        val exact = offlineDownloads[OfflineDownloadManager.canonicalKey(titleId, episodeId)]
+        OfflineDownloadManager.resolveLocalFileUri(exact)?.let { return it }
+        if (episodeId != null) {
+            val fallback = offlineDownloads[OfflineDownloadManager.canonicalKey(titleId, null)]
+            OfflineDownloadManager.resolveLocalFileUri(fallback)?.let { return it }
+        }
+        return null
+    }
+
+    fun startOfflineDownload(
+        context: Context,
+        scope: CoroutineScope,
+        title: MediaTitle,
+        episode: EpisodeItem? = null
+    ) {
+        val sourceUrl = episode?.localUri ?: title.localUri ?: return
+        if (!sourceUrl.startsWith("http://", true) && !sourceUrl.startsWith("https://", true)) return
+        val key = OfflineDownloadManager.canonicalKey(title.id, episode?.id)
+        activeDownloadJobs[key]?.cancel()
+        val targetFile = OfflineDownloadManager.buildTargetFile(context, key, sourceUrl)
+        val initial = OfflineDownloadEntry(
+            key = key,
+            titleId = title.id,
+            episodeId = episode?.id,
+            titleName = title.title,
+            episodeLabel = episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${it.title}" },
+            posterUrl = episode?.stillUrl ?: title.posterUrl ?: title.backdropUrl,
+            sourceUrl = sourceUrl,
+            localFilePath = targetFile.absolutePath,
+            status = OfflineDownloadStatus.QUEUED
+        )
+        offlineDownloads[key] = initial
+        val job = scope.launch {
+            val result = OfflineDownloadManager.downloadStream(
+                context = context,
+                entry = initial,
+                headers = title.streamHeaders,
+                onProgress = { updated -> offlineDownloads[key] = updated }
+            )
+            result.fold(
+                onSuccess = { done ->
+                    offlineDownloads[key] = done
+                    OfflineDownloadManager.saveManifest(context, offlineDownloads.toMap())
+                },
+                onFailure = { err ->
+                    if (err is kotlinx.coroutines.CancellationException) {
+                        offlineDownloads.remove(key)
+                    } else {
+                        offlineDownloads[key] = initial.copy(
+                            status = OfflineDownloadStatus.FAILED,
+                            errorMessage = err.message ?: "Download failed",
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    }
+                    OfflineDownloadManager.saveManifest(context, offlineDownloads.toMap())
+                }
+            )
+            activeDownloadJobs.remove(key)
+        }
+        activeDownloadJobs[key] = job
+    }
+
+    fun cancelOfflineDownload(context: Context, scope: CoroutineScope, titleId: String, episodeId: String? = null) {
+        val key = OfflineDownloadManager.canonicalKey(titleId, episodeId)
+        activeDownloadJobs.remove(key)?.cancel()
+        val removed = offlineDownloads.remove(key)
+        OfflineDownloadManager.deleteFiles(removed)
+        scope.launch { OfflineDownloadManager.saveManifest(context, offlineDownloads.toMap()) }
+    }
+
+    fun deleteOfflineDownload(context: Context, scope: CoroutineScope, titleId: String, episodeId: String? = null) {
+        cancelOfflineDownload(context, scope, titleId, episodeId)
+    }
+
+    fun downloadedCatalogTitles(): List<MediaTitle> {
+        val completed = offlineDownloads.values.filter { it.status == OfflineDownloadStatus.COMPLETED }
+        if (completed.isEmpty()) return emptyList()
+        val catalogById = (
+            localLibraryTitles +
+                driveLibraryTitles +
+                mediaServerShelves.flatMap { it.second } +
+                stremioCatalogShelves.flatMap { it.second }
+            ).associateBy { it.id }
+        return completed.distinctBy { it.titleId }.map { dl ->
+            catalogById[dl.titleId]?.copy(
+                localUri = OfflineDownloadManager.resolveLocalFileUri(dl) ?: catalogById[dl.titleId]?.localUri
+            ) ?: MediaTitle(
+                id = dl.titleId,
+                title = dl.titleName,
+                eyebrow = "OFFLINE",
+                category = if (dl.episodeId != null) "TV Show" else "Movie",
+                genre = "Downloaded",
+                rating = "NR",
+                year = 0,
+                runtimeLabel = dl.sizeLabel,
+                synopsis = dl.episodeLabel ?: "Saved for offline playback.",
+                heroTint = Color(0xFF1B2430),
+                artPrimary = Color(0xFF202D3E),
+                artSecondary = Color(0xFF0E131A),
+                artHighlight = Color(0xFF30D158),
+                resumeLabel = "Play Offline",
+                posterUrl = dl.posterUrl,
+                backdropUrl = dl.posterUrl,
+                localUri = OfflineDownloadManager.resolveLocalFileUri(dl),
+                sourceType = "OFFLINE"
+            )
+        }
     }
 }
 

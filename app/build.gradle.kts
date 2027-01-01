@@ -60,6 +60,21 @@ android {
         compose = true
         buildConfig = true
     }
+    packaging {
+        resources {
+            excludes += listOf(
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE",
+                "META-INF/LICENSE.txt",
+                "META-INF/NOTICE",
+                "META-INF/NOTICE.txt",
+                "META-INF/INDEX.LIST",
+                "META-INF/*.SF",
+                "META-INF/*.DSA",
+                "META-INF/*.RSA"
+            )
+        }
+    }
 }
 
 dependencies {
@@ -80,5 +95,6 @@ dependencies {
     implementation(libs.media3.ffmpeg)
     implementation(libs.play.services.auth)
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+    implementation("com.hierynomus:smbj:0.13.0")
     debugImplementation(libs.androidx.ui.tooling)
 }

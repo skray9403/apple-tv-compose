@@ -53,6 +53,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.appletv.clone.data.BackendPreferences
+import com.appletv.clone.data.MediaServerConfig
+import com.appletv.clone.data.MediaServerType
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
@@ -529,6 +531,12 @@ fun DataSourcesSubPage(
     var activeTraktCode by remember { mutableStateOf<TraktDeviceCode?>(null) }
     var traktPollJob by remember { mutableStateOf<Job?>(null) }
     var stremioUrlInput by remember { mutableStateOf("") }
+    var serverTypeInput by remember { mutableStateOf(MediaServerType.JELLYFIN) }
+    var serverNameInput by remember { mutableStateOf("") }
+    var serverUrlInput by remember { mutableStateOf("") }
+    var serverShareInput by remember { mutableStateOf("") }
+    var serverUserInput by remember { mutableStateOf("") }
+    var serverPassOrTokenInput by remember { mutableStateOf("") }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -1240,6 +1248,229 @@ fun DataSourcesSubPage(
                 }
             }
 
+            item(key = "media_servers_card") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "SELF-HOSTED MEDIA SERVERS",
+                        color = colors.secondaryText,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(start = 12.dp)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppleTVRadii.GroupedCard)
+                            .background(colors.groupedCardBg)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Connect Jellyfin, Plex, WebDAV, or SMBv2/v3 shares to stream directly in ExoPlayer and cache episodes offline.",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MediaServerType.entries.forEach { t ->
+                                val selected = t == serverTypeInput
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (selected) colors.accentBlue else colors.background)
+                                        .clickable { serverTypeInput = t },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = t.label,
+                                        color = if (selected) Color.White else colors.primaryText,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = serverNameInput,
+                            onValueChange = { serverNameInput = it },
+                            placeholder = { Text("Server Name (e.g. Home NAS)", color = colors.tertiaryText) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = colors.primaryText,
+                                unfocusedTextColor = colors.primaryText,
+                                focusedBorderColor = colors.accentBlue,
+                                unfocusedBorderColor = colors.divider
+                            )
+                        )
+                        OutlinedTextField(
+                            value = serverUrlInput,
+                            onValueChange = { serverUrlInput = it },
+                            placeholder = {
+                                Text(
+                                    when (serverTypeInput) {
+                                        MediaServerType.JELLYFIN -> "http://192.168.1.10:8096"
+                                        MediaServerType.PLEX -> "http://192.168.1.10:32400"
+                                        MediaServerType.WEBDAV -> "https://nas.local/webdav/Movies/"
+                                        MediaServerType.SMB -> "smb://192.168.1.10/Movies"
+                                    },
+                                    color = colors.tertiaryText
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = colors.primaryText,
+                                unfocusedTextColor = colors.primaryText,
+                                focusedBorderColor = colors.accentBlue,
+                                unfocusedBorderColor = colors.divider
+                            )
+                        )
+                        if (serverTypeInput == MediaServerType.SMB) {
+                            OutlinedTextField(
+                                value = serverShareInput,
+                                onValueChange = { serverShareInput = it },
+                                placeholder = { Text("Share Name (optional if in URL)", color = colors.tertiaryText) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = colors.primaryText,
+                                    unfocusedTextColor = colors.primaryText,
+                                    focusedBorderColor = colors.accentBlue,
+                                    unfocusedBorderColor = colors.divider
+                                )
+                            )
+                        }
+                        if (serverTypeInput != MediaServerType.PLEX) {
+                            OutlinedTextField(
+                                value = serverUserInput,
+                                onValueChange = { serverUserInput = it },
+                                placeholder = {
+                                    Text(
+                                        if (serverTypeInput == MediaServerType.JELLYFIN) "Username (optional if using API Key)" else "Username (optional for guest)",
+                                        color = colors.tertiaryText
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = colors.primaryText,
+                                    unfocusedTextColor = colors.primaryText,
+                                    focusedBorderColor = colors.accentBlue,
+                                    unfocusedBorderColor = colors.divider
+                                )
+                            )
+                        }
+                        OutlinedTextField(
+                            value = serverPassOrTokenInput,
+                            onValueChange = { serverPassOrTokenInput = it },
+                            placeholder = {
+                                Text(
+                                    when (serverTypeInput) {
+                                        MediaServerType.JELLYFIN -> "API Key (or Password if Username set)"
+                                        MediaServerType.PLEX -> "X-Plex-Token"
+                                        MediaServerType.WEBDAV -> "Password (optional)"
+                                        MediaServerType.SMB -> "Password (optional for guest)"
+                                    },
+                                    color = colors.tertiaryText
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = colors.primaryText,
+                                unfocusedTextColor = colors.primaryText,
+                                focusedBorderColor = colors.accentBlue,
+                                unfocusedBorderColor = colors.divider
+                            )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0A84FF))
+                                .clickable(enabled = !appState.isSyncingMediaServers && serverUrlInput.isNotBlank()) {
+                                    val cfg = MediaServerConfig(
+                                        name = serverNameInput.trim().ifBlank { serverTypeInput.label },
+                                        type = serverTypeInput,
+                                        url = serverUrlInput.trim(),
+                                        username = serverUserInput.trim(),
+                                        password = if (serverTypeInput == MediaServerType.JELLYFIN && serverUserInput.isBlank()) "" else serverPassOrTokenInput.trim(),
+                                        token = if (serverTypeInput == MediaServerType.PLEX || (serverTypeInput == MediaServerType.JELLYFIN && serverUserInput.isBlank())) serverPassOrTokenInput.trim() else "",
+                                        shareName = serverShareInput.trim()
+                                    )
+                                    scope.launch {
+                                        appState.addAndSyncMediaServer(context, cfg)
+                                        serverNameInput = ""
+                                        serverUrlInput = ""
+                                        serverShareInput = ""
+                                        serverUserInput = ""
+                                        serverPassOrTokenInput = ""
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (appState.isSyncingMediaServers) "Syncing Server..." else "Add & Sync ${serverTypeInput.label} Server",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        appState.mediaServers.forEach { srv ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.background)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text(
+                                        text = "${srv.name} · ${srv.type.label}",
+                                        color = colors.primaryText,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Text(
+                                        text = srv.url,
+                                        color = colors.secondaryText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(
+                                        text = "Sync",
+                                        color = colors.accentBlue,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        modifier = Modifier.clickable {
+                                            scope.launch { appState.syncAllMediaServers(context) }
+                                        }
+                                    )
+                                    Text(
+                                        text = "Remove",
+                                        color = Color(0xFFFF453A),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        modifier = Modifier.clickable {
+                                            appState.removeMediaServer(context, srv.id)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = "Servers: ${appState.mediaServerStatusMessage}",
+                            color = Color(0xFF64D2FF),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
             item(key = "save_sync_btn") {
                 Box(
                     modifier = Modifier
@@ -1273,6 +1504,7 @@ fun DataSourcesSubPage(
                                     appState.syncTraktWatchlist(context)
                                 }
                                 appState.refreshStremioCatalogs()
+                                appState.syncAllMediaServers(context)
                             }
                         },
                     contentAlignment = Alignment.Center
