@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
+import android.media.AudioManager
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
@@ -31,6 +32,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -112,6 +116,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.appletv.clone.R
@@ -147,7 +152,8 @@ private data class TrackChoice(
     val isSelected: Boolean
 )
 
-private enum class TrackSheetMode { NONE, AUDIO, SUBTITLES, QUALITY }
+private enum class TrackSheetMode { NONE, AUDIO, SUBTITLES, QUALITY, SPEED_TIMER }
+private enum class GestureZone { NONE, BRIGHTNESS, VOLUME, MINI_PIP }
 private enum class PortraitPanelTab { NONE, INFO, CONTINUE_WATCHING }
 
 @OptIn(UnstableApi::class)
@@ -192,6 +198,22 @@ fun PlayerHudScreen(
                 ?: availableQualities.firstOrNull()
         )
     }
+
+    // M4: Pro Player Gestures, Pinch Fit/Zoom, Playback Speed & Sleep Timer state
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    var isZoomedFill by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var sleepTimerMode by remember { mutableStateOf("Off") }
+    var sleepTimerRemainingSec by remember { mutableIntStateOf(-1) }
+    var manualBrightnessOverride by remember { mutableStateOf<Float?>(null) }
+    var gestureOverlayKind by remember { mutableStateOf<String?>(null) }
+    var gestureOverlayFraction by remember { mutableFloatStateOf(0f) }
+    var gestureOverlayTick by remember { mutableIntStateOf(0) }
+    var seekFeedbackText by remember { mutableStateOf<String?>(null) }
+    var seekFeedbackIsRight by remember { mutableStateOf(false) }
+    var seekFeedbackTick by remember { mutableIntStateOf(0) }
+    var zoomFeedbackText by remember { mutableStateOf<String?>(null) }
+    var zoomFeedbackTick by remember { mutableIntStateOf(0) }
     var dialogueBoostEnabled by remember { mutableStateOf(true) }
     var cadenceLockEnabled by remember { mutableStateOf(true) }
     var detectedVideoFps by remember { mutableFloatStateOf(0f) }
@@ -271,16 +293,37 @@ fun PlayerHudScreen(
         }
     }
 
-    // Apply Pixel 8a HDR Headroom sweet-spot brightness STRICTLY for real HDR videos when HDR lock active
-    LaunchedEffect(hdrLockEnabled, isRealHdrVideo, isMinimized) {
+    // Apply Pixel 8a HDR Headroom sweet-spot brightness STRICTLY for real HDR videos (unless user swiped manual brightness)
+    LaunchedEffect(hdrLockEnabled, isRealHdrVideo, isMinimized, manualBrightnessOverride) {
         val window = activity?.window ?: return@LaunchedEffect
         val lp = window.attributes
-        lp.screenBrightness = if (hdrLockEnabled && isRealHdrVideo && !isMinimized) {
-            hdrController.sliderPercentToScreenBrightness(HdrHeadroomController.HDR_SWEET_SPOT_PERCENTAGE)
-        } else {
-            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        lp.screenBrightness = when {
+            isMinimized -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            manualBrightnessOverride != null -> manualBrightnessOverride!!
+            hdrLockEnabled && isRealHdrVideo -> hdrController.sliderPercentToScreenBrightness(HdrHeadroomController.HDR_SWEET_SPOT_PERCENTAGE)
+            else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }
         window.attributes = lp
+    }
+
+    // M4: Auto-hide gesture feedback pills
+    LaunchedEffect(gestureOverlayTick) {
+        if (gestureOverlayKind != null) {
+            delay(900L)
+            gestureOverlayKind = null
+        }
+    }
+    LaunchedEffect(seekFeedbackTick) {
+        if (seekFeedbackText != null) {
+            delay(750L)
+            seekFeedbackText = null
+        }
+    }
+    LaunchedEffect(zoomFeedbackTick) {
+        if (zoomFeedbackText != null) {
+            delay(900L)
+            zoomFeedbackText = null
+        }
     }
 
     // Apply 120 Hz Cadence Lock using ported RefreshRateMatcher
@@ -408,6 +451,26 @@ fun PlayerHudScreen(
                 }
                 prepare()
                 playWhenReady = true
+            }
+        }
+    }
+
+    // M4: Keep ExoPlayer playback speed synced
+    LaunchedEffect(exoPlayer, playbackSpeed) {
+        exoPlayer?.setPlaybackSpeed(playbackSpeed)
+    }
+
+    // M4: Sleep timer countdown (pauses playback cleanly at 0)
+    LaunchedEffect(sleepTimerRemainingSec, isPlaying, exoPlayer) {
+        if (sleepTimerRemainingSec > 0 && isPlaying) {
+            delay(1000L)
+            val next = sleepTimerRemainingSec - 1
+            if (next <= 0) {
+                exoPlayer?.pause()
+                sleepTimerRemainingSec = -1
+                sleepTimerMode = "Off"
+            } else {
+                sleepTimerRemainingSec = next
             }
         }
     }
@@ -573,7 +636,11 @@ fun PlayerHudScreen(
                             emitTraktScrobble("stop", d, d)
                         }
                     }
-                    if (appState.playNextEpisode && nextEpisode != null && !upNextDismissed) {
+                    if (sleepTimerMode == "End of Episode") {
+                        player.pause()
+                        sleepTimerMode = "Off"
+                        sleepTimerRemainingSec = -1
+                    } else if (appState.playNextEpisode && nextEpisode != null && !upNextDismissed) {
                         appState.activeOverlay = com.appletv.clone.data.AppOverlay.Player(title, nextEpisode)
                     }
                 }
@@ -925,41 +992,133 @@ fun PlayerHudScreen(
                             .background(Color.Black)
                             .pointerInput(isInPip, isLandscape) {
                                 if (isInPip) return@pointerInput
+                                var activeZone = GestureZone.NONE
+                                var activeBrightness = 0.5f
+                                var activeVolume = 0.5f
                                 detectVerticalDragGestures(
-                                    onDragStart = { isDraggingDown = true },
-                                    onDragEnd = {
-                                        isDraggingDown = false
-                                        if (dragDownOffsetPx >= minimizeThresholdPx) {
-                                            dragDownOffsetPx = 0f
-                                            miniOffsetX = 0f
-                                            miniOffsetY = 0f
-                                            miniHudVisible = true
-                                            portraitTab = PortraitPanelTab.NONE
-                                            appState.isPlayerMinimized = true
-                                        } else {
-                                            dragDownOffsetPx = 0f
+                                    onDragStart = { startOffset ->
+                                        val xFrac = if (size.width > 0) startOffset.x / size.width.toFloat() else 0.5f
+                                        activeZone = when {
+                                            isLandscape && xFrac < 0.34f -> {
+                                                val cur = manualBrightnessOverride
+                                                    ?: activity?.window?.attributes?.screenBrightness?.takeIf { it in 0.01f..1f }
+                                                    ?: 0.5f
+                                                activeBrightness = cur
+                                                GestureZone.BRIGHTNESS
+                                            }
+                                            isLandscape && xFrac > 0.66f -> {
+                                                val maxVol = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+                                                val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: (maxVol / 2)
+                                                activeVolume = (curVol.toFloat() / maxVol.toFloat()).coerceIn(0f, 1f)
+                                                GestureZone.VOLUME
+                                            }
+                                            else -> {
+                                                isDraggingDown = true
+                                                GestureZone.MINI_PIP
+                                            }
                                         }
+                                    },
+                                    onDragEnd = {
+                                        if (activeZone == GestureZone.MINI_PIP) {
+                                            isDraggingDown = false
+                                            if (dragDownOffsetPx >= minimizeThresholdPx) {
+                                                dragDownOffsetPx = 0f
+                                                miniOffsetX = 0f
+                                                miniOffsetY = 0f
+                                                miniHudVisible = true
+                                                portraitTab = PortraitPanelTab.NONE
+                                                appState.isPlayerMinimized = true
+                                            } else {
+                                                dragDownOffsetPx = 0f
+                                            }
+                                        }
+                                        activeZone = GestureZone.NONE
                                     },
                                     onDragCancel = {
                                         isDraggingDown = false
                                         dragDownOffsetPx = 0f
+                                        activeZone = GestureZone.NONE
                                     },
                                     onVerticalDrag = { _, dragAmount ->
-                                        if (dragAmount > 0f || dragDownOffsetPx > 0f) {
-                                            dragDownOffsetPx = (dragDownOffsetPx + dragAmount).coerceAtLeast(0f)
+                                        when (activeZone) {
+                                            GestureZone.BRIGHTNESS -> {
+                                                activeBrightness = (activeBrightness - dragAmount / 520f).coerceIn(0.02f, 1f)
+                                                manualBrightnessOverride = activeBrightness
+                                                gestureOverlayKind = "BRIGHTNESS"
+                                                gestureOverlayFraction = activeBrightness
+                                                gestureOverlayTick++
+                                            }
+                                            GestureZone.VOLUME -> {
+                                                activeVolume = (activeVolume - dragAmount / 520f).coerceIn(0f, 1f)
+                                                val maxVol = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+                                                audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, (activeVolume * maxVol).roundToInt(), 0)
+                                                isMuted = activeVolume <= 0.01f
+                                                exoPlayer?.volume = if (isMuted) 0f else 1f
+                                                gestureOverlayKind = "VOLUME"
+                                                gestureOverlayFraction = activeVolume
+                                                gestureOverlayTick++
+                                            }
+                                            GestureZone.MINI_PIP -> {
+                                                if (dragAmount > 0f || dragDownOffsetPx > 0f) {
+                                                    dragDownOffsetPx = (dragDownOffsetPx + dragAmount).coerceAtLeast(0f)
+                                                }
+                                            }
+                                            GestureZone.NONE -> Unit
                                         }
                                     }
                                 )
                             }
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                if (activeTrackSheet != TrackSheetMode.NONE) {
-                                    activeTrackSheet = TrackSheetMode.NONE
-                                } else if (!isInPip) {
-                                    hudVisible = !hudVisible
+                            .pointerInput(isInPip) {
+                                if (isInPip) return@pointerInput
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    var cumulativeZoom = 1f
+                                    var toggled = false
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        if (event.changes.count { it.pressed } >= 2) {
+                                            val zoomChange = event.calculateZoom()
+                                            cumulativeZoom *= zoomChange
+                                            if (!toggled && cumulativeZoom > 1.12f) {
+                                                isZoomedFill = true
+                                                zoomFeedbackText = "Zoom"
+                                                zoomFeedbackTick++
+                                                toggled = true
+                                            } else if (!toggled && cumulativeZoom < 0.88f) {
+                                                isZoomedFill = false
+                                                zoomFeedbackText = "Fit"
+                                                zoomFeedbackTick++
+                                                toggled = true
+                                            }
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    } while (event.changes.any { it.pressed })
                                 }
+                            }
+                            .pointerInput(isInPip, exoPlayer, durationMs) {
+                                if (isInPip) return@pointerInput
+                                detectTapGestures(
+                                    onTap = {
+                                        if (activeTrackSheet != TrackSheetMode.NONE) {
+                                            activeTrackSheet = TrackSheetMode.NONE
+                                        } else {
+                                            hudVisible = !hudVisible
+                                            hudInteractionTick++
+                                        }
+                                    },
+                                    onDoubleTap = { tapOffset ->
+                                        val player = exoPlayer ?: return@detectTapGestures
+                                        val isRight = tapOffset.x >= (size.width / 2f)
+                                        val delta = if (isRight) 10_000L else -10_000L
+                                        val maxDur = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: durationMs
+                                        val target = (player.currentPosition + delta).coerceIn(0L, maxDur.coerceAtLeast(0L))
+                                        player.seekTo(target)
+                                        positionMs = target
+                                        seekFeedbackIsRight = isRight
+                                        seekFeedbackText = if (isRight) "+10s" else "−10s"
+                                        seekFeedbackTick++
+                                    }
+                                )
                             }
                     }
                 )
@@ -991,6 +1150,10 @@ fun PlayerHudScreen(
                         if (view.player !== exoPlayer) {
                             view.player = exoPlayer
                         }
+                        val desiredResize = if (isZoomedFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        if (view.resizeMode != desiredResize) {
+                            view.resizeMode = desiredResize
+                        }
                     },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1002,6 +1165,101 @@ fun PlayerHudScreen(
                     modifier = Modifier.fillMaxSize(),
                     imageUrl = title.backdropUrl ?: title.posterUrl
                 )
+            }
+
+            // M4: Frosted Brightness / Volume / ±10s / Fit-Zoom gesture feedback overlays
+            if (!isInPip && !isMinimized) {
+                AnimatedVisibility(
+                    visible = gestureOverlayKind != null,
+                    enter = fadeIn(AppleTVMotion.quickTween()),
+                    exit = fadeOut(AppleTVMotion.quickTween()),
+                    modifier = Modifier
+                        .align(if (gestureOverlayKind == "BRIGHTNESS") Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 28.dp)
+                ) {
+                    val isBright = gestureOverlayKind == "BRIGHTNESS"
+                    val pct = (gestureOverlayFraction * 100f).roundToInt().coerceIn(0, 100)
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xD91C1C1E))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (isBright) "SUN" else "VOL",
+                            color = Color.White.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(6.dp)
+                                .height(88.dp)
+                                .clip(AppleTVRadii.Pill)
+                                .background(Color.White.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height((88f * gestureOverlayFraction.coerceIn(0f, 1f)).dp)
+                                    .clip(AppleTVRadii.Pill)
+                                    .background(Color.White)
+                            )
+                        }
+                        Text(
+                            text = "$pct%",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = seekFeedbackText != null,
+                    enter = fadeIn(AppleTVMotion.quickTween()),
+                    exit = fadeOut(AppleTVMotion.quickTween()),
+                    modifier = Modifier
+                        .align(if (seekFeedbackIsRight) Alignment.CenterEnd else Alignment.CenterStart)
+                        .padding(horizontal = 44.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(AppleTVRadii.Pill)
+                            .background(Color(0xD91C1C1E))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.22f), AppleTVRadii.Pill)
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = seekFeedbackText.orEmpty(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = zoomFeedbackText != null,
+                    enter = fadeIn(AppleTVMotion.quickTween()),
+                    exit = fadeOut(AppleTVMotion.quickTween()),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 24.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(AppleTVRadii.Pill)
+                            .background(Color(0xD91C1C1E))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.22f), AppleTVRadii.Pill)
+                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = zoomFeedbackText.orEmpty(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
             }
 
             // Center Transport Controls directly on the video viewport (Portrait & Landscape, hidden during drag/OS PiP)
@@ -1243,6 +1501,18 @@ fun PlayerHudScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val speedLabel = buildString {
+                                    append(if (playbackSpeed == 1f) "1x" else "${playbackSpeed}x")
+                                    if (sleepTimerRemainingSec > 0) append(" · ${(sleepTimerRemainingSec + 59) / 60}m")
+                                    else if (sleepTimerMode == "End of Episode") append(" · EoE")
+                                }
+                                HudTogglePill(
+                                    label = speedLabel,
+                                    active = activeTrackSheet == TrackSheetMode.SPEED_TIMER || playbackSpeed != 1f || sleepTimerMode != "Off",
+                                    onClick = {
+                                        activeTrackSheet = if (activeTrackSheet == TrackSheetMode.SPEED_TIMER) TrackSheetMode.NONE else TrackSheetMode.SPEED_TIMER
+                                    }
+                                )
                                 if (availableQualities.size > 1) {
                                     HudTogglePill(
                                         label = selectedQuality?.label ?: "Quality",
@@ -1589,6 +1859,20 @@ fun PlayerHudScreen(
                         qualityOptions = availableQualities,
                         selectedQuality = selectedQuality,
                         onSelectQuality = ::applyQualityOption,
+                        playbackSpeed = playbackSpeed,
+                        onSelectSpeed = { spd -> playbackSpeed = spd },
+                        isZoomedFill = isZoomedFill,
+                        onToggleAspect = {
+                            isZoomedFill = !isZoomedFill
+                            zoomFeedbackText = if (isZoomedFill) "Zoom" else "Fit"
+                            zoomFeedbackTick++
+                        },
+                        sleepTimerMode = sleepTimerMode,
+                        sleepTimerRemainingSec = sleepTimerRemainingSec,
+                        onSelectSleepTimer = { mode, sec ->
+                            sleepTimerMode = mode
+                            sleepTimerRemainingSec = sec
+                        },
                         onSelectAudio = ::applyAudioTrack,
                         onSelectSubtitle = ::applySubtitleTrack,
                         onPickSidecar = {
@@ -1741,6 +2025,18 @@ fun PlayerHudScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (hasPlayableMedia) {
+                                    val lSpeedLabel = buildString {
+                                        append(if (playbackSpeed == 1f) "1x" else "${playbackSpeed}x")
+                                        if (sleepTimerRemainingSec > 0) append(" · ${(sleepTimerRemainingSec + 59) / 60}m")
+                                        else if (sleepTimerMode == "End of Episode") append(" · EoE")
+                                    }
+                                    HudTogglePill(
+                                        label = lSpeedLabel,
+                                        active = activeTrackSheet == TrackSheetMode.SPEED_TIMER || playbackSpeed != 1f || sleepTimerMode != "Off",
+                                        onClick = {
+                                            activeTrackSheet = if (activeTrackSheet == TrackSheetMode.SPEED_TIMER) TrackSheetMode.NONE else TrackSheetMode.SPEED_TIMER
+                                        }
+                                    )
                                     if (availableQualities.size > 1) {
                                         HudTogglePill(
                                             label = selectedQuality?.label ?: "Quality",
@@ -1797,6 +2093,20 @@ fun PlayerHudScreen(
                     qualityOptions = availableQualities,
                     selectedQuality = selectedQuality,
                     onSelectQuality = ::applyQualityOption,
+                    playbackSpeed = playbackSpeed,
+                    onSelectSpeed = { spd -> playbackSpeed = spd },
+                    isZoomedFill = isZoomedFill,
+                    onToggleAspect = {
+                        isZoomedFill = !isZoomedFill
+                        zoomFeedbackText = if (isZoomedFill) "Zoom" else "Fit"
+                        zoomFeedbackTick++
+                    },
+                    sleepTimerMode = sleepTimerMode,
+                    sleepTimerRemainingSec = sleepTimerRemainingSec,
+                    onSelectSleepTimer = { mode, sec ->
+                        sleepTimerMode = mode
+                        sleepTimerRemainingSec = sec
+                    },
                     onSelectAudio = ::applyAudioTrack,
                     onSelectSubtitle = ::applySubtitleTrack,
                     onPickSidecar = {
@@ -2042,6 +2352,13 @@ private fun TrackPickerPopover(
     qualityOptions: List<QualityOption> = emptyList(),
     selectedQuality: QualityOption? = null,
     onSelectQuality: (QualityOption) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onSelectSpeed: (Float) -> Unit = {},
+    isZoomedFill: Boolean = false,
+    onToggleAspect: () -> Unit = {},
+    sleepTimerMode: String = "Off",
+    sleepTimerRemainingSec: Int = -1,
+    onSelectSleepTimer: (String, Int) -> Unit = { _, _ -> },
     onSelectAudio: (TrackChoice) -> Unit,
     onSelectSubtitle: (TrackChoice?) -> Unit,
     onPickSidecar: () -> Unit,
@@ -2073,6 +2390,7 @@ private fun TrackPickerPopover(
                     TrackSheetMode.AUDIO -> "Audio"
                     TrackSheetMode.SUBTITLES -> "Subtitles"
                     TrackSheetMode.QUALITY -> "Video Quality"
+                    TrackSheetMode.SPEED_TIMER -> "Speed & Sleep Timer"
                     TrackSheetMode.NONE -> ""
                 },
                 color = Color.White,
@@ -2083,7 +2401,72 @@ private fun TrackPickerPopover(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.height(if (fullWidthSheet) 260.dp else 190.dp)
             ) {
-                if (mode == TrackSheetMode.QUALITY) {
+                if (mode == TrackSheetMode.SPEED_TIMER) {
+                    item(key = "speed_row") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Playback Speed",
+                                color = Color.White.copy(alpha = 0.65f),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
+                                    val active = playbackSpeed == spd
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(AppleTVRadii.Pill)
+                                            .background(if (active) Color.White else Color.White.copy(alpha = 0.14f))
+                                            .clickable { onSelectSpeed(spd) }
+                                            .padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (spd == 1f) "1x" else "${spd}x",
+                                            color = if (active) Color.Black else Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item(key = "aspect_row") {
+                        Spacer(Modifier.height(4.dp))
+                        TrackPickerRow(
+                            title = "Aspect Ratio",
+                            subtitle = if (isZoomedFill) "Zoom (Fill Screen) — pinch to toggle" else "Fit (Original Aspect) — pinch to toggle",
+                            selected = isZoomedFill,
+                            onClick = onToggleAspect
+                        )
+                    }
+                    item(key = "sleep_header") {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (sleepTimerRemainingSec > 0) "Sleep Timer (${(sleepTimerRemainingSec + 59) / 60} min left)" else "Sleep Timer",
+                            color = Color.White.copy(alpha = 0.65f),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    val timerOptions = listOf(
+                        Triple("Off", "Keep playing", -1),
+                        Triple("15 min", "Pause after 15 minutes", 15 * 60),
+                        Triple("30 min", "Pause after 30 minutes", 30 * 60),
+                        Triple("45 min", "Pause after 45 minutes", 45 * 60),
+                        Triple("End of Episode", "Pause when current video finishes", 0)
+                    )
+                    items(timerOptions, key = { "timer_${it.first}" }) { (label, desc, sec) ->
+                        TrackPickerRow(
+                            title = label,
+                            subtitle = desc,
+                            selected = sleepTimerMode == label,
+                            onClick = { onSelectSleepTimer(label, sec) }
+                        )
+                    }
+                } else if (mode == TrackSheetMode.QUALITY) {
                     items(qualityOptions, key = { "q_${it.label}_${it.videoUrl.hashCode()}" }) { option ->
                         TrackPickerRow(
                             title = option.label,
