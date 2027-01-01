@@ -1,6 +1,7 @@
 package com.appletv.clone.ui.screens
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
@@ -106,6 +107,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -115,6 +117,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -139,6 +142,7 @@ import androidx.media3.extractor.metadata.id3.ChapterFrame
 import com.appletv.clone.player.RefreshRateMatcher
 import com.appletv.clone.player.SkipSegment
 import com.appletv.clone.player.SkipSegmentRepository
+import com.appletv.clone.widget.ContinueWatchingWidgetStore
 import com.appletv.clone.ui.components.CinematicArtworkCanvas
 import com.appletv.clone.ui.components.TechBadgeRow
 import com.appletv.clone.ui.motion.AppleTVMotion
@@ -458,17 +462,53 @@ fun PlayerHudScreen(
                 builder.setMediaSourceFactory(customMediaSourceFactory)
             }
             builder.build().apply {
+                val sessionMeta = MediaMetadata.Builder()
+                    .setTitle(title.title)
+                    .setSubtitle(episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${it.title}" } ?: title.fileName)
+                    .setArtist(title.genre.ifBlank { "Apple TV" })
+                    .apply {
+                        val art = episode?.stillUrl ?: title.backdropUrl ?: title.posterUrl
+                        if (!art.isNullOrBlank()) setArtworkUri(Uri.parse(art))
+                    }
+                    .build()
+                val baseMediaItem = MediaItem.Builder()
+                    .setUri(Uri.parse(mediaUriString))
+                    .setMediaMetadata(sessionMeta)
+                    .build()
                 if (!secondaryAudioUri.isNullOrBlank()) {
                     val factory = customMediaSourceFactory ?: DefaultMediaSourceFactory(context)
-                    val videoSource = factory.createMediaSource(MediaItem.fromUri(Uri.parse(mediaUriString)))
+                    val videoSource = factory.createMediaSource(baseMediaItem)
                     val audioSource = factory.createMediaSource(MediaItem.fromUri(Uri.parse(secondaryAudioUri)))
                     setMediaSource(MergingMediaSource(true, videoSource, audioSource))
                 } else {
-                    setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
+                    setMediaItem(baseMediaItem)
                 }
                 prepare()
                 playWhenReady = true
             }
+        }
+    }
+
+    // M6: Media3 MediaSession for lockscreen, Quick Settings & Bluetooth media controls
+    DisposableEffect(exoPlayer, title.id, episode?.id) {
+        val player = exoPlayer ?: return@DisposableEffect onDispose { }
+        val launchIntent = Intent(context, com.appletv.clone.MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val sessionPi = PendingIntent.getActivity(
+            context,
+            1001,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val session = runCatching {
+            MediaSession.Builder(context, player)
+                .setId("appletv_${title.id}_${episode?.id ?: "main"}_${System.nanoTime()}")
+                .setSessionActivity(sessionPi)
+                .build()
+        }.getOrNull()
+        onDispose {
+            runCatching { session?.release() }
         }
     }
 
@@ -803,7 +843,14 @@ fun PlayerHudScreen(
             player.removeListener(listener)
             player.release()
             if (finalDur > 0L && didFinalExitFlush.compareAndSet(false, true)) {
-                if (title.sourceType != "TRAILER") appState.recordPlaybackProgress(context, title.id, episode?.id, finalPos, finalDur)
+                if (title.sourceType != "TRAILER") {
+                    appState.recordPlaybackProgress(context, title.id, episode?.id, finalPos, finalDur)
+                    val remMin = ((finalDur - finalPos).coerceAtLeast(0L) / 60_000L).toInt()
+                    val subText = episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${remMin}m left" }
+                        ?: if (remMin > 0) "${remMin}m remaining" else title.runtimeLabel
+                    val frac = if (finalDur > 0L) (finalPos.toFloat() / finalDur.toFloat()).coerceIn(0f, 1f) else 0f
+                    ContinueWatchingWidgetStore.saveLatest(context, title.id, title.title, subText, frac)
+                }
                 emitTraktScrobble("stop", finalPos, finalDur)
             }
         }

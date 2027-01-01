@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Apple TV</string>
+    <string name="widget_continue_watching_desc">Resume your latest Apple TV movie or episode directly from the home screen.</string>
 </resources>

@@ -75,6 +75,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.media3.exoplayer)
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-session:1.5.1")
     implementation(libs.media3.ui)
     implementation(libs.media3.ffmpeg)
     implementation(libs.play.services.auth)

@@ -1,6 +1,8 @@
 package com.appletv.clone
 
+import android.content.Intent
 import android.content.res.Configuration
+import com.appletv.clone.widget.ContinueWatchingWidgetStore
 import android.os.Bundle
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -87,6 +89,14 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var pipModeState by mutableStateOf(false)
+    private var pendingWidgetTitleId by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(ContinueWatchingWidgetStore.EXTRA_RESUME_TITLE_ID)?.let {
+            if (it.isNotBlank()) pendingWidgetTitleId = it
+        }
+    }
 
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
@@ -99,10 +109,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        intent?.getStringExtra(ContinueWatchingWidgetStore.EXTRA_RESUME_TITLE_ID)?.let {
+            if (it.isNotBlank()) pendingWidgetTitleId = it
+        }
         setContent {
             val appState = remember { AppleTVAppState().apply { loadBackendPrefs(this@MainActivity) } }
             LaunchedEffect(pipModeState) {
                 appState.isInPipMode = pipModeState
+            }
+            LaunchedEffect(pendingWidgetTitleId, appState.localLibraryTitles.size, appState.driveLibraryTitles.size) {
+                val targetId = pendingWidgetTitleId ?: return@LaunchedEffect
+                val match = (appState.localLibraryTitles + appState.driveLibraryTitles + appState.stremioCatalogShelves.flatMap { it.second })
+                    .firstOrNull { it.id == targetId }
+                if (match != null) {
+                    pendingWidgetTitleId = null
+                    appState.isPlayerMinimized = false
+                    appState.activeOverlay = AppOverlay.Player(match, match.episodes.firstOrNull())
+                }
             }
             LaunchedEffect(Unit) {
                 appState.loadLocalLibraryCache(this@MainActivity)
