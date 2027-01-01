@@ -76,6 +76,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,6 +120,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import com.appletv.clone.R
 import com.appletv.clone.data.AppRoute
 import com.appletv.clone.data.AppleTVAppState
@@ -127,7 +129,11 @@ import com.appletv.clone.data.GoogleDriveRepository
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.data.QualityOption
 import com.appletv.clone.data.TraktRepository
+import com.appletv.clone.player.DownloadedSubtitle
 import com.appletv.clone.player.HdrHeadroomController
+import com.appletv.clone.player.OnlineSubtitleRepository
+import com.appletv.clone.player.OnlineSubtitleResult
+import com.appletv.clone.player.SubtitleAppearancePrefs
 import androidx.media3.common.Metadata
 import androidx.media3.extractor.metadata.id3.ChapterFrame
 import com.appletv.clone.player.RefreshRateMatcher
@@ -139,6 +145,7 @@ import com.appletv.clone.ui.motion.AppleTVMotion
 import com.appletv.clone.ui.motion.applePressScale
 import com.appletv.clone.ui.theme.AppleTVRadii
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
@@ -214,6 +221,16 @@ fun PlayerHudScreen(
     var seekFeedbackTick by remember { mutableIntStateOf(0) }
     var zoomFeedbackText by remember { mutableStateOf<String?>(null) }
     var zoomFeedbackTick by remember { mutableIntStateOf(0) }
+
+    // M5: Online Subtitle Search, Live Appearance (Size/HDR Dimming/Box) & Timing Offset state
+    val playerScope = rememberCoroutineScope()
+    var subPrefs by remember { mutableStateOf(OnlineSubtitleRepository.loadAppearancePrefs(context)) }
+    var onlineSubResults by remember(title.id, episode?.id) { mutableStateOf<List<OnlineSubtitleResult>>(emptyList()) }
+    var onlineSubSearching by remember(title.id, episode?.id) { mutableStateOf(false) }
+    var onlineSubSearched by remember(title.id, episode?.id) { mutableStateOf(false) }
+    var onlineSubDownloadingId by remember(title.id, episode?.id) { mutableStateOf<String?>(null) }
+    var activeDownloadedSub by remember(title.id, episode?.id) { mutableStateOf<DownloadedSubtitle?>(null) }
+    var subOffsetMs by remember(title.id, episode?.id) { mutableLongStateOf(0L) }
     var dialogueBoostEnabled by remember { mutableStateOf(true) }
     var cadenceLockEnabled by remember { mutableStateOf(true) }
     var detectedVideoFps by remember { mutableFloatStateOf(0f) }
@@ -506,8 +523,96 @@ fun PlayerHudScreen(
         player.setMediaItem(updatedItem, resumePos)
         player.prepare()
         player.playWhenReady = wasPlaying
+        runCatching {
+            if (mimeType == MimeTypes.APPLICATION_SUBRIP || mimeType == MimeTypes.TEXT_VTT) {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (raw.isNotBlank()) {
+                    activeDownloadedSub = DownloadedSubtitle(
+                        uri = uri,
+                        rawText = raw,
+                        mimeType = mimeType,
+                        extension = if (mimeType == MimeTypes.TEXT_VTT) "vtt" else "srt",
+                        label = displayName,
+                        languageCode = "en"
+                    )
+                    subOffsetMs = 0L
+                }
+            }
+        }
         sidecarStatus = "Loaded: $displayName"
         activeTrackSheet = TrackSheetMode.NONE
+    }
+
+    fun attachSubtitleConfig(uri: Uri, mimeType: String, label: String, lang: String) {
+        val player = exoPlayer ?: return
+        val currentItem = player.currentMediaItem ?: return
+        val newSub = MediaItem.SubtitleConfiguration.Builder(uri)
+            .setMimeType(mimeType)
+            .setLanguage(lang)
+            .setLabel(label)
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+        val resumePos = player.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = player.playWhenReady
+        val updatedItem = currentItem.buildUpon()
+            .setSubtitleConfigurations(listOf(newSub))
+            .build()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .build()
+        subtitlesDisabled = false
+        player.setMediaItem(updatedItem, resumePos)
+        player.prepare()
+        player.playWhenReady = wasPlaying
+    }
+
+    fun triggerOnlineSubtitleSearch() {
+        if (onlineSubSearching) return
+        onlineSubSearching = true
+        playerScope.launch {
+            onlineSubResults = OnlineSubtitleRepository.searchSubtitles(
+                imdbId = title.imdbId,
+                season = episode?.seasonNumber,
+                episode = episode?.episodeNumber
+            )
+            onlineSubSearching = false
+            onlineSubSearched = true
+        }
+    }
+
+    fun selectOnlineSubtitle(item: OnlineSubtitleResult) {
+        if (onlineSubDownloadingId != null) return
+        onlineSubDownloadingId = item.id
+        playerScope.launch {
+            OnlineSubtitleRepository.downloadSubtitleToCache(context, item)
+                .onSuccess { dl ->
+                    activeDownloadedSub = dl
+                    subOffsetMs = 0L
+                    attachSubtitleConfig(dl.uri, dl.mimeType, dl.label, dl.languageCode)
+                    sidecarStatus = "Subtitles: ${dl.label}"
+                    activeTrackSheet = TrackSheetMode.NONE
+                }
+                .onFailure {
+                    sidecarStatus = "Subtitle download failed"
+                }
+            onlineSubDownloadingId = null
+        }
+    }
+
+    fun adjustSubtitleOffset(deltaMs: Long) {
+        val dl = activeDownloadedSub ?: return
+        val nextOffset = if (deltaMs == 0L) 0L else (subOffsetMs + deltaMs).coerceIn(-10_000L, 10_000L)
+        subOffsetMs = nextOffset
+        val shiftedUri = OnlineSubtitleRepository.writeShiftedSubtitle(context, dl, nextOffset)
+        val suffix = if (nextOffset == 0L) "" else " (${if (nextOffset > 0) "+" else ""}${nextOffset / 1000.0}s)"
+        attachSubtitleConfig(shiftedUri, dl.mimeType, dl.label + suffix, dl.languageCode)
+        sidecarStatus = "Subtitle Sync: ${if (nextOffset >= 0) "+" else ""}${nextOffset / 1000.0}s"
+    }
+
+    fun updateSubPrefs(updated: SubtitleAppearancePrefs) {
+        subPrefs = updated
+        OnlineSubtitleRepository.saveAppearancePrefs(context, updated)
     }
 
     fun emitTraktScrobble(action: String, pos: Long, dur: Long) {
@@ -1153,6 +1258,31 @@ fun PlayerHudScreen(
                         val desiredResize = if (isZoomedFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                         if (view.resizeMode != desiredResize) {
                             view.resizeMode = desiredResize
+                        }
+                        val shouldDim = when (subPrefs.hdrDimMode) {
+                            "DIM" -> true
+                            "BRIGHT" -> false
+                            else -> isRealHdrVideo
+                        }
+                        val fgColor = if (shouldDim) {
+                            HdrHeadroomController.dimHdrSubtitleColor(AndroidColor.WHITE)
+                        } else {
+                            AndroidColor.WHITE
+                        }
+                        val bgColor = if (subPrefs.translucentBox) 0x99000000.toInt() else AndroidColor.TRANSPARENT
+                        view.subtitleView?.apply {
+                            setApplyEmbeddedStyles(false)
+                            setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subPrefs.textScale)
+                            setStyle(
+                                CaptionStyleCompat(
+                                    fgColor,
+                                    bgColor,
+                                    AndroidColor.TRANSPARENT,
+                                    CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                                    AndroidColor.BLACK,
+                                    null
+                                )
+                            )
                         }
                     },
                     modifier = Modifier.fillMaxSize()
@@ -1875,6 +2005,30 @@ fun PlayerHudScreen(
                         },
                         onSelectAudio = ::applyAudioTrack,
                         onSelectSubtitle = ::applySubtitleTrack,
+                    canSearchOnlineSubs = !title.imdbId.isNullOrBlank() && title.sourceType != "TRAILER",
+                    onlineSubResults = onlineSubResults,
+                    onlineSubSearching = onlineSubSearching,
+                    onlineSubSearched = onlineSubSearched,
+                    onlineSubDownloadingId = onlineSubDownloadingId,
+                    onSearchOnlineSubs = ::triggerOnlineSubtitleSearch,
+                    onSelectOnlineSub = ::selectOnlineSubtitle,
+                    subPrefs = subPrefs,
+                    onUpdateSubPrefs = ::updateSubPrefs,
+                    canShiftSubOffset = activeDownloadedSub != null,
+                    subOffsetMs = subOffsetMs,
+                    onShiftSubOffset = ::adjustSubtitleOffset,
+                        canSearchOnlineSubs = !title.imdbId.isNullOrBlank() && title.sourceType != "TRAILER",
+                        onlineSubResults = onlineSubResults,
+                        onlineSubSearching = onlineSubSearching,
+                        onlineSubSearched = onlineSubSearched,
+                        onlineSubDownloadingId = onlineSubDownloadingId,
+                        onSearchOnlineSubs = ::triggerOnlineSubtitleSearch,
+                        onSelectOnlineSub = ::selectOnlineSubtitle,
+                        subPrefs = subPrefs,
+                        onUpdateSubPrefs = ::updateSubPrefs,
+                        canShiftSubOffset = activeDownloadedSub != null,
+                        subOffsetMs = subOffsetMs,
+                        onShiftSubOffset = ::adjustSubtitleOffset,
                         onPickSidecar = {
                             subtitlePickerLauncher.launch(
                                 arrayOf("application/x-subrip", "text/vtt", "text/plain", "application/octet-stream", "*/*")
@@ -2361,6 +2515,18 @@ private fun TrackPickerPopover(
     onSelectSleepTimer: (String, Int) -> Unit = { _, _ -> },
     onSelectAudio: (TrackChoice) -> Unit,
     onSelectSubtitle: (TrackChoice?) -> Unit,
+    canSearchOnlineSubs: Boolean = false,
+    onlineSubResults: List<OnlineSubtitleResult> = emptyList(),
+    onlineSubSearching: Boolean = false,
+    onlineSubSearched: Boolean = false,
+    onlineSubDownloadingId: String? = null,
+    onSearchOnlineSubs: () -> Unit = {},
+    onSelectOnlineSub: (OnlineSubtitleResult) -> Unit = {},
+    subPrefs: SubtitleAppearancePrefs = SubtitleAppearancePrefs(),
+    onUpdateSubPrefs: (SubtitleAppearancePrefs) -> Unit = {},
+    canShiftSubOffset: Boolean = false,
+    subOffsetMs: Long = 0L,
+    onShiftSubOffset: (Long) -> Unit = {},
     onPickSidecar: () -> Unit,
     modifier: Modifier = Modifier,
     fullWidthSheet: Boolean = false
@@ -2512,8 +2678,167 @@ private fun TrackPickerPopover(
                             onClick = { onSelectSubtitle(track) }
                         )
                     }
+                    item(key = "sub_style_controls") {
+                        Spacer(Modifier.height(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Subtitle Size",
+                                color = Color.White.copy(alpha = 0.65f),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("Small" to 0.85f, "Normal" to 1.0f, "Large" to 1.25f, "XL" to 1.5f).forEach { (lbl, scale) ->
+                                    val active = kotlin.math.abs(subPrefs.textScale - scale) < 0.05f
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(AppleTVRadii.Pill)
+                                            .background(if (active) Color.White else Color.White.copy(alpha = 0.14f))
+                                            .clickable { onUpdateSubPrefs(subPrefs.copy(textScale = scale)) }
+                                            .padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = lbl,
+                                            color = if (active) Color.Black else Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "HDR Dimming & Style",
+                                color = Color.White.copy(alpha = 0.65f),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("Auto" to "AUTO", "Dim" to "DIM", "Bright" to "BRIGHT").forEach { (lbl, modeVal) ->
+                                    val active = subPrefs.hdrDimMode == modeVal
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(AppleTVRadii.Pill)
+                                            .background(if (active) Color.White else Color.White.copy(alpha = 0.14f))
+                                            .clickable { onUpdateSubPrefs(subPrefs.copy(hdrDimMode = modeVal)) }
+                                            .padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = lbl,
+                                            color = if (active) Color.Black else Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(AppleTVRadii.Pill)
+                                        .background(if (subPrefs.translucentBox) Color.White else Color.White.copy(alpha = 0.14f))
+                                        .clickable { onUpdateSubPrefs(subPrefs.copy(translucentBox = !subPrefs.translucentBox)) }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (subPrefs.translucentBox) "Box On" else "Box Off",
+                                        color = if (subPrefs.translucentBox) Color.Black else Color.White,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (canShiftSubOffset) {
+                        item(key = "sub_offset_controls") {
+                            Spacer(Modifier.height(4.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Subtitle Sync (${if (subOffsetMs >= 0) "+" else ""}${subOffsetMs / 1000.0}s)",
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf("−0.5s" to -500L, "−0.25s" to -250L, "Reset" to 0L, "+0.25s" to 250L, "+0.5s" to 500L).forEach { (lbl, delta) ->
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(AppleTVRadii.Pill)
+                                                .background(Color.White.copy(alpha = 0.14f))
+                                                .clickable { onShiftSubOffset(delta) }
+                                                .padding(vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = lbl,
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (canSearchOnlineSubs) {
+                        item(key = "sub_online_search_btn") {
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .clickable(enabled = !onlineSubSearching) { onSearchOnlineSubs() }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = when {
+                                        onlineSubSearching -> "Searching OpenSubtitles / Wyzie..."
+                                        onlineSubSearched -> "Refresh Online Subtitles (${onlineSubResults.size})"
+                                        else -> "Search Online Subtitles"
+                                    },
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                        if (onlineSubSearched && onlineSubResults.isEmpty() && !onlineSubSearching) {
+                            item(key = "sub_online_empty") {
+                                Text(
+                                    text = "No online subtitles found for this IMDb ID.",
+                                    color = Color.White.copy(alpha = 0.6f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                            }
+                        }
+                        items(onlineSubResults, key = { "online_sub_${it.id}_${it.url.hashCode()}" }) { subItem ->
+                            val isDl = onlineSubDownloadingId == subItem.id
+                            val meta = listOfNotNull(
+                                subItem.source,
+                                subItem.format.uppercase(),
+                                if (subItem.isHearingImpaired) "CC" else null,
+                                if (isDl) "Downloading..." else null
+                            ).joinToString(" · ")
+                            TrackPickerRow(
+                                title = subItem.languageName,
+                                subtitle = meta,
+                                selected = isDl,
+                                onClick = { onSelectOnlineSub(subItem) }
+                            )
+                        }
+                    }
                     item(key = "sub_load_sidecar") {
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
