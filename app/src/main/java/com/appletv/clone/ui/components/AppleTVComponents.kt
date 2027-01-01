@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -311,7 +313,7 @@ fun AppleTVHomeTopBar(
                         .size(32.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.35f))
-                        .clickable { onToggleMute() }
+                        .minimumInteractiveComponentSize().clickable(role = Role.Button) { onToggleMute() }
                         .padding(6.dp)
                 )
             }
@@ -320,7 +322,7 @@ fun AppleTVHomeTopBar(
                     .size(36.dp)
                     .applePressScale(0.92f)
                     .clip(CircleShape)
-                    .clickable { onCast() },
+                    .minimumInteractiveComponentSize().clickable(role = Role.Button) { onCast() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -336,7 +338,7 @@ fun AppleTVHomeTopBar(
                     .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                     .clip(CircleShape)
                     .background(Color(0xFF8E8E93))
-                    .clickable { onOpenSettings() },
+                    .minimumInteractiveComponentSize().clickable(role = Role.Button) { onOpenSettings() },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -391,7 +393,7 @@ fun SubPageTopBar(
                 .applePressScale(0.92f)
                 .clip(CircleShape)
                 .background(discColor)
-                .clickable { onBack() },
+                .minimumInteractiveComponentSize().clickable(role = Role.Button) { onBack() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -423,7 +425,7 @@ fun SubPageTopBar(
                         .applePressScale(0.92f)
                         .clip(CircleShape)
                         .background(discColor)
-                        .clickable { onCast() },
+                        .minimumInteractiveComponentSize().clickable(role = Role.Button) { onCast() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -441,7 +443,7 @@ fun SubPageTopBar(
                         .applePressScale(0.92f)
                         .clip(CircleShape)
                         .background(discColor)
-                        .clickable { onDownload() },
+                        .minimumInteractiveComponentSize().clickable(role = Role.Button) { onDownload() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -470,7 +472,7 @@ fun SubPageTopBar(
                         .applePressScale(0.92f)
                         .clip(CircleShape)
                         .background(discColor)
-                        .clickable { onShare() },
+                        .minimumInteractiveComponentSize().clickable(role = Role.Button) { onShare() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

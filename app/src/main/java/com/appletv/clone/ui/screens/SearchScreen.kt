@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -232,7 +234,7 @@ fun SearchScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding(),
                     contentPadding = PaddingValues(
                         start = AppleTVDimensions.ScreenHorizontalPadding,
                         end = AppleTVDimensions.ScreenHorizontalPadding,
@@ -342,6 +344,8 @@ fun SearchScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
+                        .imePadding()
+                        .navigationBarsPadding()
                         .graphicsLayer {
                             val p = searchBackProgress.value.coerceIn(0f, 1f)
                             alpha = lerp(1f, 0.72f, p)

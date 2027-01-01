@@ -11,6 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -326,14 +332,20 @@ fun DownloadLanguagesSubPage(
                             ) {
                                 Text(lang, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
                                 if (editing && idx > 0) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_sf_trash),
-                                        contentDescription = "Remove",
-                                        tint = Color(0xFFFF3B30),
+                                    Box(
                                         modifier = Modifier
-                                            .size(20.dp)
-                                            .clickable { appState.downloadAudioLanguages.removeAt(idx) }
-                                    )
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .clickable(role = Role.Button) { appState.downloadAudioLanguages.removeAt(idx) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_sf_trash),
+                                            contentDescription = "Remove $lang",
+                                            tint = Color(0xFFFF3B30),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                             SettingsInsetDivider()
@@ -594,7 +606,10 @@ fun DataSourcesSubPage(
             onBack = onBack
         )
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(
                 start = AppleTVDimensions.ScreenHorizontalPadding,
                 end = AppleTVDimensions.ScreenHorizontalPadding,
@@ -638,6 +653,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = tmdbInput,
+                            visualTransformation = PasswordVisualTransformation(),
                                 onValueChange = { tmdbInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -682,6 +698,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = omdbInput,
+                            visualTransformation = PasswordVisualTransformation(),
                                 onValueChange = { omdbInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -701,6 +718,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = mdblistInput,
+                            visualTransformation = PasswordVisualTransformation(),
                                 onValueChange = { mdblistInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -789,7 +807,7 @@ fun DataSourcesSubPage(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp)
+                                .heightIn(min = 46.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xFF1A73E8))
                                 .clickable(enabled = !appState.isScanningDrive) {
@@ -838,6 +856,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = driveTokenInput,
+                            visualTransformation = PasswordVisualTransformation(),
                                 onValueChange = { driveTokenInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -857,6 +876,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = driveRefreshInput,
+                            visualTransformation = PasswordVisualTransformation(),
                                 onValueChange = { driveRefreshInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -895,6 +915,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = driveClientSecretInput,
+                            visualTransformation = PasswordVisualTransformation(),
                                 onValueChange = { driveClientSecretInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -949,7 +970,7 @@ fun DataSourcesSubPage(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp)
+                                .heightIn(min = 46.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xFF00A846))
                                 .clickable(enabled = !appState.isImportingLetterboxd) {
@@ -1028,6 +1049,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = traktClientSecretInput,
+                            visualTransformation = PasswordVisualTransformation(),
                                 onValueChange = { traktClientSecretInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -1047,6 +1069,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = traktTokenInput,
+                            visualTransformation = PasswordVisualTransformation(),
                                 onValueChange = { traktTokenInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -1190,7 +1213,7 @@ fun DataSourcesSubPage(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
+                                .heightIn(min = 46.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xFF7B5BF5))
                                 .clickable(enabled = !appState.isSyncingStremio && stremioUrlInput.isNotBlank()) {
@@ -1279,7 +1302,7 @@ fun DataSourcesSubPage(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(34.dp)
+                                        .heightIn(min = 44.dp)
                                         .clip(RoundedCornerShape(9.dp))
                                         .background(if (selected) colors.accentBlue else colors.background)
                                         .clickable { serverTypeInput = t },
@@ -1366,6 +1389,7 @@ fun DataSourcesSubPage(
                         }
                         OutlinedTextField(
                             value = serverPassOrTokenInput,
+                            visualTransformation = PasswordVisualTransformation(),
                             onValueChange = { serverPassOrTokenInput = it },
                             placeholder = {
                                 Text(
@@ -1390,7 +1414,7 @@ fun DataSourcesSubPage(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
+                                .heightIn(min = 46.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xFF0A84FF))
                                 .clickable(enabled = !appState.isSyncingMediaServers && serverUrlInput.isNotBlank()) {

@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -833,7 +834,24 @@ fun DetailScreen(
                 onBack = onBack,
                 onCast = { appState.showCastSheet = true },
                 onDownload = {
-                    title.episodes.firstOrNull()?.let { appState.addDownload(title, it) }
+                    val ep = seasonEpisodes.firstOrNull()
+                    if (ep != null) appState.addDownload(resolvedTitle, ep)
+                    appState.startOfflineDownload(context, scope, resolvedTitle, ep)
+                },
+                onShare = {
+                    val shareText = buildString {
+                        append(resolvedTitle.title)
+                        if (resolvedTitle.year > 0) append(" (${resolvedTitle.year})")
+                        if (!resolvedTitle.imdbId.isNullOrBlank()) append("\nhttps://www.imdb.com/title/${resolvedTitle.imdbId}/")
+                    }
+                    runCatching {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, resolvedTitle.title)
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "Share ${resolvedTitle.title}"))
+                    }
                 },
                 modifier = Modifier.align(Alignment.TopCenter)
             )
@@ -927,9 +945,29 @@ fun DetailScreen(
                     activeEpisodeForSheet = null
                 }
                 EpisodeActionSheetRow(R.drawable.ic_sf_share, "Share Episode", colors.primaryText) {
+                    val text = "${resolvedTitle.title} — S${ep.seasonNumber} E${ep.episodeNumber}: ${ep.title}"
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share Episode"))
+                    }
                     activeEpisodeForSheet = null
                 }
                 EpisodeActionSheetRow(R.drawable.ic_sf_share, "Share Show", colors.primaryText) {
+                    val text = buildString {
+                        append(resolvedTitle.title)
+                        if (resolvedTitle.year > 0) append(" (${resolvedTitle.year})")
+                        if (!resolvedTitle.imdbId.isNullOrBlank()) append("\nhttps://www.imdb.com/title/${resolvedTitle.imdbId}/")
+                    }
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share Show"))
+                    }
                     activeEpisodeForSheet = null
                 }
             }
@@ -1113,16 +1151,20 @@ private fun EpisodeCardItem(
                     style = MaterialTheme.typography.labelSmall
                 )
                 Spacer(Modifier.weight(1f))
-                Icon(
-                    painter = painterResource(R.drawable.ic_sf_more_vert),
-                    contentDescription = "More",
-                    tint = Color.White.copy(alpha = 0.8f),
+                Box(
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .clickable { onMore() }
-                        .padding(2.dp)
-                )
+                        .clickable(role = Role.Button) { onMore() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sf_more_vert),
+                        contentDescription = "Episode options",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

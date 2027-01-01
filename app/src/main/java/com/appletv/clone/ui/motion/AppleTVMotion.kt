@@ -21,9 +21,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import android.content.Context
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 
 object AppleTVMotion {
+    fun isReducedMotionEnabled(context: Context): Boolean = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
+
     // Verified DEX CubicBezierEasing curves (Lv22;)
     val AppleSnappyLift = CubicBezierEasing(0.10f, 0.10f, 0.00f, 1.00f)
     val EaseOutCubic = CubicBezierEasing(0.33f, 1.00f, 0.68f, 1.00f)

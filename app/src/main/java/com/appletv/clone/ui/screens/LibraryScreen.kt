@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -152,7 +157,8 @@ fun LibraryScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .height(32.dp)
+                        .heightIn(min = 38.dp)
+                        .minimumInteractiveComponentSize()
                         .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                         .clip(AppleTVRadii.Pill)
                         .background(colors.accentBlue)
@@ -171,7 +177,8 @@ fun LibraryScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .height(32.dp)
+                        .heightIn(min = 38.dp)
+                        .minimumInteractiveComponentSize()
                         .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                         .clip(AppleTVRadii.Pill)
                         .background(if (appState.hasDriveCredentials) Color(0xFF1A73E8) else colors.groupedCardBg)
@@ -215,19 +222,20 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             rowItems(LibraryFilter.entries, key = { it.name }) { f ->
-                val selected = f == activeFilter
+                val isSelected = f == activeFilter
                 Box(
                     modifier = Modifier
-                        .height(32.dp)
+                        .heightIn(min = 38.dp)
+                        .minimumInteractiveComponentSize()
                         .clip(AppleTVRadii.Pill)
-                        .background(if (selected) colors.primaryText else colors.groupedCardBg)
-                        .clickable { activeFilter = f }
+                        .background(if (isSelected) colors.primaryText else colors.groupedCardBg)
+                        .semantics { selected = isSelected }.clickable(role = Role.Tab) { activeFilter = f }
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = f.label,
-                        color = if (selected) colors.background else colors.secondaryText,
+                        color = if (isSelected) colors.background else colors.secondaryText,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
