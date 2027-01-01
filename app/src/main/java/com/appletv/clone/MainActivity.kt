@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.appletv.clone.data.AppOverlay
 import com.appletv.clone.data.AppRoute
+import com.appletv.clone.cast.LocalMediaHttpServer
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.AppleTVCatalog
 import com.appletv.clone.data.NavTab
@@ -96,6 +97,11 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(ContinueWatchingWidgetStore.EXTRA_RESUME_TITLE_ID)?.let {
             if (it.isNotBlank()) pendingWidgetTitleId = it
         }
+    }
+
+    override fun onDestroy() {
+        LocalMediaHttpServer.stop()
+        super.onDestroy()
     }
 
     override fun onPictureInPictureModeChanged(
@@ -462,7 +468,7 @@ private fun AppleTVRoot(appState: AppleTVAppState) {
         }
 
         if (appState.showCastSheet) {
-            CastToBottomSheet(onDismiss = { appState.showCastSheet = false })
+            CastToBottomSheet(appState = appState, onDismiss = { appState.showCastSheet = false })
         }
     }
 }

@@ -125,6 +125,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.appletv.clone.R
+import com.appletv.clone.cast.DlnaCastController
 import com.appletv.clone.data.AppRoute
 import com.appletv.clone.data.AppleTVAppState
 import com.appletv.clone.data.EpisodeItem
@@ -391,6 +392,15 @@ fun PlayerHudScreen(
         val ordered = title.episodes.sortedWith(compareBy<EpisodeItem> { it.seasonNumber }.thenBy { it.episodeNumber })
         val idx = ordered.indexOfFirst { it.id == cur.id }
         if (idx >= 0 && idx + 1 < ordered.size) ordered[idx + 1] else null
+    }
+
+    // M8: Pause local ExoPlayer whenever a LAN DLNA cast session is active
+    val activeCastSession = appState.activeCastSession
+    LaunchedEffect(activeCastSession != null, exoPlayer) {
+        if (activeCastSession != null) {
+            exoPlayer?.pause()
+            isPlaying = false
+        }
     }
 
     // M3: Auto-hide HUD after 3.5s while playing (cancels when paused, minimized, or sheets/panels open)
@@ -1345,6 +1355,109 @@ fun PlayerHudScreen(
                     modifier = Modifier.fillMaxSize(),
                     imageUrl = title.backdropUrl ?: title.posterUrl
                 )
+            }
+
+            // M8: Frosted Player Cast Mode overlay & remote controls (keeps single AndroidView mounted)
+            if (activeCastSession != null && !isMinimized && !isInPip) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.80f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sf_cast),
+                            contentDescription = "Casting to TV",
+                            tint = Color(0xFF0A84FF),
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Text(
+                            text = "Casting to ${activeCastSession.device.friendlyName}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${DlnaCastController.formatDlnaTime(activeCastSession.positionSec)}" +
+                                if (activeCastSession.durationSec > 0L) " / ${DlnaCastController.formatDlnaTime(activeCastSession.durationSec)}" else "",
+                            color = Color.White.copy(alpha = 0.72f),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .clickable { appState.seekCastTo(scope, (activeCastSession.positionSec - 15L).coerceAtLeast(0L)) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_player_rewind),
+                                    contentDescription = "Rewind 15s",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF0A84FF))
+                                    .clickable { appState.toggleCastPlayPause(scope) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (activeCastSession.isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play
+                                    ),
+                                    contentDescription = if (activeCastSession.isPlaying) "Pause TV" else "Play TV",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .clickable { appState.seekCastTo(scope, activeCastSession.positionSec + 15L) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_player_forward),
+                                    contentDescription = "Forward 15s",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF453A).copy(alpha = 0.25f))
+                                    .clickable { appState.disconnectCast(scope) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_sf_xmark),
+                                    contentDescription = "Disconnect Cast",
+                                    tint = Color(0xFFFF453A),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // M4: Frosted Brightness / Volume / ±10s / Fit-Zoom gesture feedback overlays

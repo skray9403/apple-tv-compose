@@ -54,6 +54,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appletv.clone.R
+import kotlinx.coroutines.launch
+import com.appletv.clone.data.AppleTVAppState
+import com.appletv.clone.cast.DlnaCastController
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.heightIn
 import com.appletv.clone.data.MediaTitle
 import com.appletv.clone.data.NavTab
 import com.appletv.clone.ui.motion.AppleTVMotion
@@ -870,9 +879,18 @@ fun TechBadgeRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CastToBottomSheet(
+    appState: AppleTVAppState,
     onDismiss: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val activeCast = appState.activeCastSession
+
+    LaunchedEffect(Unit) {
+        appState.scanCastDevices(context)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.surfaceElevated,
@@ -881,23 +899,359 @@ fun CastToBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(top = 12.dp, bottom = 60.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(28.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = 6.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = "Cast To",
-                color = colors.primaryText,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "No devices found.",
-                color = colors.secondaryText,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Cast To",
+                    color = colors.primaryText,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(AppleTVRadii.Pill)
+                        .background(colors.groupedCardBg)
+                        .clickable(enabled = !appState.isScanningCastDevices, role = Role.Button) {
+                            scope.launch { appState.scanCastDevices(context) }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (appState.isScanningCastDevices) "Scanning..." else "Refresh",
+                        color = colors.accentBlue,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+            }
+
+            if (activeCast != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AppleTVRadii.GroupedCard)
+                        .background(colors.groupedCardBg)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeCast.device.friendlyName,
+                                color = colors.accentBlue,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = activeCast.mediaTitle,
+                                color = colors.primaryText,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!activeCast.mediaSubtitle.isNullOrBlank()) {
+                                Text(
+                                    text = activeCast.mediaSubtitle,
+                                    color = colors.secondaryText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sf_cast),
+                            contentDescription = "Connected",
+                            tint = colors.accentBlue,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    if (activeCast.durationSec > 0L) {
+                        Column {
+                            Slider(
+                                value = activeCast.positionSec.toFloat().coerceIn(0f, activeCast.durationSec.toFloat()),
+                                onValueChange = { appState.seekCastTo(scope, it.toLong()) },
+                                valueRange = 0f..activeCast.durationSec.toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = colors.accentBlue,
+                                    inactiveTrackColor = colors.divider
+                                )
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = DlnaCastController.formatDlnaTime(activeCast.positionSec),
+                                    color = colors.secondaryText,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    text = DlnaCastController.formatDlnaTime(activeCast.durationSec),
+                                    color = colors.secondaryText,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(colors.background)
+                                .clickable(role = Role.Button) {
+                                    appState.seekCastTo(scope, (activeCast.positionSec - 15L).coerceAtLeast(0L))
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_player_rewind),
+                                contentDescription = "Rewind 15 seconds",
+                                tint = colors.primaryText,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentBlue)
+                                .clickable(role = Role.Button) {
+                                    appState.toggleCastPlayPause(scope)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (activeCast.isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play
+                                ),
+                                contentDescription = if (activeCast.isPlaying) "Pause TV" else "Play TV",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(colors.background)
+                                .clickable(role = Role.Button) {
+                                    appState.seekCastTo(scope, activeCast.positionSec + 15L)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_player_forward),
+                                contentDescription = "Forward 15 seconds",
+                                tint = colors.primaryText,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    if (!activeCast.device.renderingControlUrl.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_sf_speaker_high),
+                                    contentDescription = null,
+                                    tint = colors.secondaryText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "TV Volume ${activeCast.volumePercent}%",
+                                    color = colors.secondaryText,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .background(colors.background)
+                                        .clickable(role = Role.Button) { appState.adjustCastVolume(scope, -10) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("−", color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .background(colors.background)
+                                        .clickable(role = Role.Button) { appState.adjustCastVolume(scope, +10) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("+", color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                            .clip(AppleTVRadii.Pill)
+                            .background(Color(0xFFFF453A).copy(alpha = 0.16f))
+                            .clickable(role = Role.Button) { appState.disconnectCast(scope) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Disconnect from ${activeCast.device.friendlyName}",
+                            color = Color(0xFFFF453A),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
+
+            if (!appState.castErrorMessage.isNullOrBlank()) {
+                Text(
+                    text = appState.castErrorMessage.orEmpty(),
+                    color = Color(0xFFFF9F0A),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            if (appState.isScanningCastDevices && appState.discoveredCastDevices.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        color = colors.accentBlue,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Searching Wi-Fi for DLNA TVs & renderers...",
+                        color = colors.secondaryText,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            } else if (appState.discoveredCastDevices.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "No DLNA TVs found on Wi-Fi.",
+                        color = colors.primaryText,
+                        style = MaterialTheme.typography.titleSmall,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Make sure your phone and TV (Samsung, LG, Sony, Android TV, or Kodi) are on the same Wi-Fi network.",
+                        color = colors.secondaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "AVAILABLE DEVICES",
+                        color = colors.secondaryText,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                    appState.discoveredCastDevices.forEach { dev ->
+                        val isConnected = activeCast?.device?.id == dev.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 54.dp)
+                                .clip(AppleTVRadii.GroupedCard)
+                                .background(if (isConnected) colors.accentBlue.copy(alpha = 0.16f) else colors.groupedCardBg)
+                                .clickable(role = Role.Button) {
+                                    appState.startCastToDevice(context, scope, dev)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_sf_cast),
+                                    contentDescription = null,
+                                    tint = if (isConnected) colors.accentBlue else colors.primaryText,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = dev.friendlyName,
+                                        color = colors.primaryText,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sub = listOf(dev.manufacturer, dev.modelName).filter { it.isNotBlank() }.joinToString(" · ")
+                                    if (sub.isNotBlank()) {
+                                        Text(
+                                            text = sub,
+                                            color = colors.secondaryText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            if (isConnected) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_sf_checkmark),
+                                    contentDescription = "Connected",
+                                    tint = colors.accentBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
