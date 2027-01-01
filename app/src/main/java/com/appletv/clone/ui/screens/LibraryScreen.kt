@@ -237,8 +237,10 @@ fun LibraryScreen(
         val statusLine = when (activeFilter) {
             LibraryFilter.DRIVE -> appState.driveScanStatus
             LibraryFilter.PHONE -> appState.libraryScanStatus
-            LibraryFilter.ALL -> listOf(appState.libraryScanStatus, appState.driveScanStatus)
-                .filter { it.isNotBlank() && it != "Not connected" }
+            LibraryFilter.SERVERS -> appState.mediaServerStatusMessage
+            LibraryFilter.DOWNLOADS -> "${downloadedTitles.size} title(s) saved offline"
+            LibraryFilter.ALL -> listOf(appState.libraryScanStatus, appState.driveScanStatus, appState.mediaServerStatusMessage)
+                .filter { it.isNotBlank() && it != "Not connected" && it != "No servers connected" }
                 .joinToString(" · ")
         }
         if (statusLine.isNotBlank()) {
