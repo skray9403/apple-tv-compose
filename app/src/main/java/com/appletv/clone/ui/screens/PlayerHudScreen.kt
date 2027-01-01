@@ -394,15 +394,6 @@ fun PlayerHudScreen(
         if (idx >= 0 && idx + 1 < ordered.size) ordered[idx + 1] else null
     }
 
-    // M8: Pause local ExoPlayer whenever a LAN DLNA cast session is active
-    val activeCastSession = appState.activeCastSession
-    LaunchedEffect(activeCastSession != null, exoPlayer) {
-        if (activeCastSession != null) {
-            exoPlayer?.pause()
-            isPlaying = false
-        }
-    }
-
     // M3: Auto-hide HUD after 3.5s while playing (cancels when paused, minimized, or sheets/panels open)
     LaunchedEffect(hudVisible, isPlaying, isMinimized, isInPip, activeTrackSheet, portraitTab, hudInteractionTick) {
         if (hudVisible && isPlaying && !isMinimized && !isInPip &&
@@ -699,7 +690,17 @@ fun PlayerHudScreen(
         }
     }
 
-    DisposableEffect(exoPlayer) {
+    // M8: Pause local ExoPlayer whenever a LAN DLNA cast session is active
+    val castScope = rememberCoroutineScope()
+    val activeCastSession = appState.activeCastSession
+    LaunchedEffect(activeCastSession != null, exoPlayer) {
+        if (activeCastSession != null) {
+            exoPlayer?.pause()
+            isPlaying = false
+        }
+    }
+
+        DisposableEffect(exoPlayer) {
         val player = exoPlayer ?: return@DisposableEffect onDispose { }
 
         fun refreshTrackLists(tracks: Tracks) {
@@ -1398,7 +1399,7 @@ fun PlayerHudScreen(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.14f))
-                                    .clickable { appState.seekCastTo(scope, (activeCastSession.positionSec - 15L).coerceAtLeast(0L)) },
+                                    .clickable { appState.seekCastTo(castScope, (activeCastSession.positionSec - 15L).coerceAtLeast(0L)) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1413,7 +1414,7 @@ fun PlayerHudScreen(
                                     .size(52.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF0A84FF))
-                                    .clickable { appState.toggleCastPlayPause(scope) },
+                                    .clickable { appState.toggleCastPlayPause(castScope) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1430,7 +1431,7 @@ fun PlayerHudScreen(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.14f))
-                                    .clickable { appState.seekCastTo(scope, activeCastSession.positionSec + 15L) },
+                                    .clickable { appState.seekCastTo(castScope, activeCastSession.positionSec + 15L) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1445,7 +1446,7 @@ fun PlayerHudScreen(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFFFF453A).copy(alpha = 0.25f))
-                                    .clickable { appState.disconnectCast(scope) },
+                                    .clickable { appState.disconnectCast(castScope) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(

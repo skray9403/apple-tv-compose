@@ -892,6 +892,146 @@ class AppleTVAppState {
             )
         }
     }
+
+    suspend fun scanCastDevices(context: Context) {
+        if (isScanningCastDevices) return
+        isScanningCastDevices = true
+        castErrorMessage = null
+        try {
+            val found = DlnaCastController.discoverDevices(context)
+            discoveredCastDevices = found
+            if (found.isEmpty() && LocalMediaHttpServer.resolveLanIpv4() == null) {
+                castErrorMessage = "Connect to Wi-Fi to discover smart TVs and DLNA renderers."
+            }
+        } catch (t: Throwable) {
+            castErrorMessage = t.message ?: "Unable to scan local network"
+        } finally {
+            isScanningCastDevices = false
+        }
+    }
+
+    fun startCastToDevice(context: Context, scope: CoroutineScope, device: DlnaDevice) {
+        val playerOverlay = activeOverlay as? AppOverlay.Player
+        val title = playerOverlay?.title
+        val episode = playerOverlay?.episode
+        val offlineUri = if (title != null) resolveOfflineLocalUri(title.id, episode?.id) else null
+        val uri = offlineUri ?: episode?.localUri ?: title?.localUri
+
+        if (title == null || uri.isNullOrBlank()) {
+            castErrorMessage = "Start playing a movie or episode first, then select ${device.friendlyName}."
+            return
+        }
+
+        val subtitle = episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${it.title}" }
+        val savedSec = (getSavedProgress(title.id, episode?.id)?.positionMs ?: 0L) / 1000L
+        val mime = LocalMediaHttpServer.guessMimeType(uri, title.fileName)
+        castErrorMessage = null
+        activeCastSession = CastSessionState(
+            device = device,
+            mediaTitle = title.title,
+            mediaSubtitle = subtitle,
+            isPlaying = true,
+            positionSec = savedSec,
+            durationSec = ((episode?.durationMin ?: 0) * 60L),
+            volumePercent = 50,
+            transportState = "TRANSITIONING",
+            statusMessage = "Connecting to ${device.friendlyName}..."
+        )
+
+        castPollJob?.cancel()
+        castPollJob = scope.launch {
+            val result = DlnaCastController.castMedia(
+                context = context,
+                device = device,
+                source = CastMediaSource(
+                    uri = uri,
+                    title = title.title,
+                    mimeType = mime,
+                    headers = title.streamHeaders
+                ),
+                startPositionSec = savedSec
+            )
+            result.fold(
+                onSuccess = {
+                    val vol = DlnaCastController.getVolume(device) ?: 50
+                    activeCastSession = activeCastSession?.copy(
+                        isPlaying = true,
+                        volumePercent = vol,
+                        transportState = "PLAYING",
+                        statusMessage = "Casting to ${device.friendlyName}"
+                    )
+                    while (isActive && activeCastSession?.device?.id == device.id) {
+                        delay(2000L)
+                        val pos = DlnaCastController.getPositionInfo(device)
+                        val state = DlnaCastController.getTransportState(device)
+                        val cur = activeCastSession ?: break
+                        if (cur.device.id != device.id) break
+                        activeCastSession = cur.copy(
+                            positionSec = pos?.positionSec ?: cur.positionSec,
+                            durationSec = pos?.durationSec?.takeIf { it > 0L } ?: cur.durationSec,
+                            transportState = state ?: cur.transportState,
+                            isPlaying = when (state) {
+                                "PLAYING", "TRANSITIONING" -> true
+                                "PAUSED_PLAYBACK", "STOPPED" -> false
+                                else -> cur.isPlaying
+                            }
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    LocalMediaHttpServer.stop()
+                    activeCastSession = null
+                    castErrorMessage = err.message ?: "Could not cast to ${device.friendlyName}"
+                }
+            )
+        }
+    }
+
+    fun toggleCastPlayPause(scope: CoroutineScope) {
+        val session = activeCastSession ?: return
+        scope.launch {
+            if (session.isPlaying) {
+                DlnaCastController.pause(session.device)
+                activeCastSession = activeCastSession?.copy(isPlaying = false, transportState = "PAUSED_PLAYBACK")
+            } else {
+                DlnaCastController.play(session.device)
+                activeCastSession = activeCastSession?.copy(isPlaying = true, transportState = "PLAYING")
+            }
+        }
+    }
+
+    fun seekCastTo(scope: CoroutineScope, targetSec: Long) {
+        val session = activeCastSession ?: return
+        val clamped = targetSec.coerceIn(0L, session.durationSec.coerceAtLeast(targetSec).coerceAtLeast(1L))
+        activeCastSession = session.copy(positionSec = clamped)
+        scope.launch {
+            DlnaCastController.seek(session.device, clamped)
+        }
+    }
+
+    fun adjustCastVolume(scope: CoroutineScope, delta: Int) {
+        val session = activeCastSession ?: return
+        val nextVol = (session.volumePercent + delta).coerceIn(0, 100)
+        activeCastSession = session.copy(volumePercent = nextVol)
+        scope.launch {
+            DlnaCastController.setVolume(session.device, nextVol)
+        }
+    }
+
+    fun disconnectCast(scope: CoroutineScope) {
+        val session = activeCastSession
+        castPollJob?.cancel()
+        castPollJob = null
+        activeCastSession = null
+        castErrorMessage = null
+        scope.launch {
+            if (session != null) {
+                DlnaCastController.stop(session.device)
+            }
+            LocalMediaHttpServer.stop()
+        }
+    }
+
 }
 
 object AppleTVCatalog {
@@ -1260,142 +1400,4 @@ object AppleTVCatalog {
         MlsMatch("mls_6", "ORL", "NE", "Orlando", "New England", Color(0xFF633492), Color(0xFFB5172E), "21 Feb · 5:30 am", "21/02", "Matchday 1", "Inter&Co Stadium, Orlando", "Eastern Conference clash.", "1 - 0")
     )
 
-    suspend fun scanCastDevices(context: Context) {
-        if (isScanningCastDevices) return
-        isScanningCastDevices = true
-        castErrorMessage = null
-        try {
-            val found = DlnaCastController.discoverDevices(context)
-            discoveredCastDevices = found
-            if (found.isEmpty() && LocalMediaHttpServer.resolveLanIpv4() == null) {
-                castErrorMessage = "Connect to Wi-Fi to discover smart TVs and DLNA renderers."
-            }
-        } catch (t: Throwable) {
-            castErrorMessage = t.message ?: "Unable to scan local network"
-        } finally {
-            isScanningCastDevices = false
-        }
-    }
-
-    fun startCastToDevice(context: Context, scope: CoroutineScope, device: DlnaDevice) {
-        val playerOverlay = activeOverlay as? AppOverlay.Player
-        val title = playerOverlay?.title
-        val episode = playerOverlay?.episode
-        val offlineUri = if (title != null) resolveOfflineLocalUri(title.id, episode?.id) else null
-        val uri = offlineUri ?: episode?.localUri ?: title?.localUri
-
-        if (title == null || uri.isNullOrBlank()) {
-            castErrorMessage = "Start playing a movie or episode first, then select ${device.friendlyName}."
-            return
-        }
-
-        val subtitle = episode?.let { "S${it.seasonNumber} E${it.episodeNumber} · ${it.title}" }
-        val savedSec = (getSavedProgress(title.id, episode?.id)?.positionMs ?: 0L) / 1000L
-        val mime = LocalMediaHttpServer.guessMimeType(uri, title.fileName)
-        castErrorMessage = null
-        activeCastSession = CastSessionState(
-            device = device,
-            mediaTitle = title.title,
-            mediaSubtitle = subtitle,
-            isPlaying = true,
-            positionSec = savedSec,
-            durationSec = ((episode?.durationMin ?: 0) * 60L),
-            volumePercent = 50,
-            transportState = "TRANSITIONING",
-            statusMessage = "Connecting to ${device.friendlyName}..."
-        )
-
-        castPollJob?.cancel()
-        castPollJob = scope.launch {
-            val result = DlnaCastController.castMedia(
-                context = context,
-                device = device,
-                source = CastMediaSource(
-                    uri = uri,
-                    title = title.title,
-                    mimeType = mime,
-                    headers = title.streamHeaders
-                ),
-                startPositionSec = savedSec
-            )
-            result.fold(
-                onSuccess = {
-                    val vol = DlnaCastController.getVolume(device) ?: 50
-                    activeCastSession = activeCastSession?.copy(
-                        isPlaying = true,
-                        volumePercent = vol,
-                        transportState = "PLAYING",
-                        statusMessage = "Casting to ${device.friendlyName}"
-                    )
-                    while (isActive && activeCastSession?.device?.id == device.id) {
-                        delay(2000L)
-                        val pos = DlnaCastController.getPositionInfo(device)
-                        val state = DlnaCastController.getTransportState(device)
-                        val cur = activeCastSession ?: break
-                        if (cur.device.id != device.id) break
-                        activeCastSession = cur.copy(
-                            positionSec = pos?.positionSec ?: cur.positionSec,
-                            durationSec = pos?.durationSec?.takeIf { it > 0L } ?: cur.durationSec,
-                            transportState = state ?: cur.transportState,
-                            isPlaying = when (state) {
-                                "PLAYING", "TRANSITIONING" -> true
-                                "PAUSED_PLAYBACK", "STOPPED" -> false
-                                else -> cur.isPlaying
-                            }
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    LocalMediaHttpServer.stop()
-                    activeCastSession = null
-                    castErrorMessage = err.message ?: "Could not cast to ${device.friendlyName}"
-                }
-            )
-        }
-    }
-
-    fun toggleCastPlayPause(scope: CoroutineScope) {
-        val session = activeCastSession ?: return
-        scope.launch {
-            if (session.isPlaying) {
-                DlnaCastController.pause(session.device)
-                activeCastSession = activeCastSession?.copy(isPlaying = false, transportState = "PAUSED_PLAYBACK")
-            } else {
-                DlnaCastController.play(session.device)
-                activeCastSession = activeCastSession?.copy(isPlaying = true, transportState = "PLAYING")
-            }
-        }
-    }
-
-    fun seekCastTo(scope: CoroutineScope, targetSec: Long) {
-        val session = activeCastSession ?: return
-        val clamped = targetSec.coerceIn(0L, session.durationSec.coerceAtLeast(targetSec).coerceAtLeast(1L))
-        activeCastSession = session.copy(positionSec = clamped)
-        scope.launch {
-            DlnaCastController.seek(session.device, clamped)
-        }
-    }
-
-    fun adjustCastVolume(scope: CoroutineScope, delta: Int) {
-        val session = activeCastSession ?: return
-        val nextVol = (session.volumePercent + delta).coerceIn(0, 100)
-        activeCastSession = session.copy(volumePercent = nextVol)
-        scope.launch {
-            DlnaCastController.setVolume(session.device, nextVol)
-        }
-    }
-
-    fun disconnectCast(scope: CoroutineScope) {
-        val session = activeCastSession
-        castPollJob?.cancel()
-        castPollJob = null
-        activeCastSession = null
-        castErrorMessage = null
-        scope.launch {
-            if (session != null) {
-                DlnaCastController.stop(session.device)
-            }
-            LocalMediaHttpServer.stop()
-        }
-    }
 }
