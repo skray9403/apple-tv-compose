@@ -92,7 +92,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -143,6 +147,9 @@ import com.appletv.clone.player.OnlineSubtitleResult
 import com.appletv.clone.player.SubtitleAppearancePrefs
 import androidx.media3.common.Metadata
 import androidx.media3.extractor.metadata.id3.ChapterFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import com.appletv.clone.data.BackendPreferences
+import com.appletv.clone.data.TitleTrackMemory
 import com.appletv.clone.player.RefreshRateMatcher
 import com.appletv.clone.player.SkipSegment
 import com.appletv.clone.player.SkipSegmentRepository
@@ -165,6 +172,13 @@ private data class TrackChoice(
     val label: String,
     val detail: String,
     val isSelected: Boolean
+)
+
+@Immutable
+private data class MediaChapter(
+    val title: String,
+    val startMs: Long,
+    val endMs: Long
 )
 
 private enum class TrackSheetMode { NONE, AUDIO, SUBTITLES, QUALITY, SPEED_TIMER }
@@ -198,9 +212,14 @@ fun PlayerHudScreen(
     val isDriveStream = remember(mediaUriString) {
         mediaUriString?.startsWith("https://www.googleapis.com/drive/v3/files/") == true
     }
-    // Real HDR detection from decoded ExoPlayer Video Track ColorInfo (ST2084 / HLG) — never from filename/fake badges
+    // Real HDR detection & technical badges from decoded ExoPlayer Track Format/ColorInfo — never from filename/fake badges
     var isRealHdrVideo by remember(mediaUriString) { mutableStateOf(false) }
     var hdrUserToggled by remember(mediaUriString) { mutableStateOf(false) }
+    var decodedTechBadges by remember(mediaUriString) { mutableStateOf<List<String>>(emptyList()) }
+    var mediaChapters by remember(mediaUriString) { mutableStateOf<List<MediaChapter>>(emptyList()) }
+    val haptics = LocalHapticFeedback.current
+    val initialTrackMemory = remember(title.id) { BackendPreferences.loadTitleTrackMemory(context, title.id) }
+    var isHoldSpeedBoost by remember(mediaUriString) { mutableStateOf(false) }
 
     // Ported Pixel 8a HDR Headroom Controller & Dialogue Boost state
     val hdrController = remember { HdrHeadroomController() }
@@ -220,7 +239,7 @@ fun PlayerHudScreen(
     // M4: Pro Player Gestures, Pinch Fit/Zoom, Playback Speed & Sleep Timer state
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     var isZoomedFill by remember { mutableStateOf(false) }
-    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var playbackSpeed by remember(title.id) { mutableFloatStateOf(initialTrackMemory?.speed ?: 1.0f) }
     var sleepTimerMode by remember { mutableStateOf("Off") }
     var sleepTimerRemainingSec by remember { mutableIntStateOf(-1) }
     var manualBrightnessOverride by remember { mutableStateOf<Float?>(null) }
@@ -241,7 +260,7 @@ fun PlayerHudScreen(
     var onlineSubSearched by remember(title.id, episode?.id) { mutableStateOf(false) }
     var onlineSubDownloadingId by remember(title.id, episode?.id) { mutableStateOf<String?>(null) }
     var activeDownloadedSub by remember(title.id, episode?.id) { mutableStateOf<DownloadedSubtitle?>(null) }
-    var subOffsetMs by remember(title.id, episode?.id) { mutableLongStateOf(0L) }
+    var subOffsetMs by remember(title.id, episode?.id) { mutableLongStateOf(initialTrackMemory?.subOffsetMs ?: 0L) }
     var dialogueBoostEnabled by remember { mutableStateOf(true) }
     var cadenceLockEnabled by remember { mutableStateOf(true) }
     var detectedVideoFps by remember { mutableFloatStateOf(0f) }
@@ -490,6 +509,24 @@ fun PlayerHudScreen(
                 } else {
                     setMediaItem(baseMediaItem)
                 }
+                // v32: Apply per-title track memory or global preferred languages ONCE at session init
+                val prefAudioIso = BackendPreferences.languageNameToIso(initialTrackMemory?.audioLang)
+                    ?: BackendPreferences.languageNameToIso(BackendPreferences.loadPreferredAudioLang(context))
+                val prefSubDisabled = initialTrackMemory?.subDisabled
+                    ?: BackendPreferences.loadPreferredSubLang(context).equals("Off", ignoreCase = true)
+                val prefSubIso = if (prefSubDisabled) null else (
+                    BackendPreferences.languageNameToIso(initialTrackMemory?.subLang)
+                        ?: BackendPreferences.languageNameToIso(BackendPreferences.loadPreferredSubLang(context))
+                )
+                trackSelectionParameters = trackSelectionParameters.buildUpon().apply {
+                    if (!prefAudioIso.isNullOrBlank()) setPreferredAudioLanguage(prefAudioIso)
+                    if (prefSubDisabled) {
+                        setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    } else if (!prefSubIso.isNullOrBlank()) {
+                        setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        setPreferredTextLanguage(prefSubIso)
+                    }
+                }.build()
                 prepare()
                 playWhenReady = true
             }
@@ -519,9 +556,12 @@ fun PlayerHudScreen(
         }
     }
 
-    // M4: Keep ExoPlayer playback speed synced
-    LaunchedEffect(exoPlayer, playbackSpeed) {
-        exoPlayer?.setPlaybackSpeed(playbackSpeed)
+    // M4 + v32: Keep ExoPlayer playback speed synced (Hold-for-2x temporarily overrides without mutating user speed)
+    LaunchedEffect(exoPlayer, playbackSpeed, isHoldSpeedBoost) {
+        exoPlayer?.setPlaybackSpeed(if (isHoldSpeedBoost) 2.0f else playbackSpeed)
+    }
+    DisposableEffect(Unit) {
+        onDispose { isHoldSpeedBoost = false }
     }
 
     // M4: Sleep timer countdown (pauses playback cleanly at 0)
@@ -651,6 +691,8 @@ fun PlayerHudScreen(
         val dl = activeDownloadedSub ?: return
         val nextOffset = if (deltaMs == 0L) 0L else (subOffsetMs + deltaMs).coerceIn(-10_000L, 10_000L)
         subOffsetMs = nextOffset
+        val prevMem = BackendPreferences.loadTitleTrackMemory(context, title.id) ?: TitleTrackMemory()
+        BackendPreferences.saveTitleTrackMemory(context, title.id, prevMem.copy(subOffsetMs = nextOffset))
         val shiftedUri = OnlineSubtitleRepository.writeShiftedSubtitle(context, dl, nextOffset)
         val suffix = if (nextOffset == 0L) "" else " (${if (nextOffset > 0) "+" else ""}${nextOffset / 1000.0}s)"
         attachSubtitleConfig(shiftedUri, dl.mimeType, dl.label + suffix, dl.languageCode)
@@ -709,15 +751,36 @@ fun PlayerHudScreen(
         fun refreshTrackLists(tracks: Tracks) {
             val aList = mutableListOf<TrackChoice>()
             val sList = mutableListOf<TrackChoice>()
+            val liveBadges = mutableListOf<String>()
             var detectedHdr = false
             tracks.groups.forEachIndexed { gIdx, group ->
                 when (group.type) {
                     C.TRACK_TYPE_VIDEO -> {
                         for (tIdx in 0 until group.length) {
                             if (group.isTrackSelected(tIdx)) {
-                                val transfer = group.getTrackFormat(tIdx).colorInfo?.colorTransfer
-                                if (transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG) {
-                                    detectedHdr = true
+                                val fmt = group.getTrackFormat(tIdx)
+                                if (fmt.height >= 2100 || fmt.width >= 3800) {
+                                    liveBadges.add("4K")
+                                } else if (fmt.height >= 700) {
+                                    liveBadges.add("HD")
+                                }
+                                val transfer = fmt.colorInfo?.colorTransfer
+                                val codecs = fmt.codecs?.lowercase().orEmpty()
+                                val isDv = fmt.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION ||
+                                    codecs.startsWith("dvhe") || codecs.startsWith("dvh1") || codecs.startsWith("dav1")
+                                when {
+                                    isDv -> {
+                                        detectedHdr = true
+                                        liveBadges.add("Dolby Vision")
+                                    }
+                                    transfer == C.COLOR_TRANSFER_ST2084 -> {
+                                        detectedHdr = true
+                                        liveBadges.add("HDR10")
+                                    }
+                                    transfer == C.COLOR_TRANSFER_HLG -> {
+                                        detectedHdr = true
+                                        liveBadges.add("HLG")
+                                    }
                                 }
                             }
                         }
@@ -725,6 +788,16 @@ fun PlayerHudScreen(
                     C.TRACK_TYPE_AUDIO -> {
                         for (tIdx in 0 until group.length) {
                             val fmt = group.getTrackFormat(tIdx)
+                            if (group.isTrackSelected(tIdx)) {
+                                when {
+                                    fmt.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC -> liveBadges.add("Dolby Atmos")
+                                    fmt.sampleMimeType == MimeTypes.AUDIO_TRUEHD -> liveBadges.add("TrueHD")
+                                    fmt.sampleMimeType == MimeTypes.AUDIO_DTS ||
+                                        fmt.sampleMimeType == MimeTypes.AUDIO_DTS_HD ||
+                                        fmt.sampleMimeType == MimeTypes.AUDIO_DTS_X -> liveBadges.add("DTS")
+                                    fmt.channelCount >= 6 -> liveBadges.add("5.1")
+                                }
+                            }
                             val lang = fmt.language?.let { Locale(it).displayLanguage }?.ifBlank { "Audio ${aList.size + 1}" }
                                 ?: fmt.label ?: "Audio ${aList.size + 1}"
                             val ch = when (fmt.channelCount) {
@@ -769,6 +842,7 @@ fun PlayerHudScreen(
             }
             audioTracks = aList
             subtitleTracks = sList
+            decodedTechBadges = liveBadges.distinct()
             isRealHdrVideo = detectedHdr
             if (!detectedHdr) {
                 hdrLockEnabled = false
@@ -839,10 +913,21 @@ fun PlayerHudScreen(
                 for (i in 0 until metadata.length()) {
                     val entry = metadata.get(i)
                     if (entry is ChapterFrame) {
+                        val subTitle = (0 until entry.subFrameCount)
+                            .mapNotNull { idx -> entry.getSubFrame(idx) as? TextInformationFrame }
+                            .firstOrNull { it.id.equals("TIT2", ignoreCase = true) }
+                            ?.values?.firstOrNull()?.trim()
+                        val chapTitle = subTitle?.takeIf { it.isNotBlank() }
+                            ?: entry.chapterId.trim().ifBlank { "Chapter" }
+                        val chapStart = entry.startTimeMs.toLong().coerceAtLeast(0L)
+                        val chapEnd = entry.endTimeMs.toLong().coerceAtLeast(chapStart)
+                        mediaChapters = (mediaChapters + MediaChapter(chapTitle, chapStart, chapEnd))
+                            .distinctBy { it.startMs / 1000L }
+                            .sortedBy { it.startMs }
                         val seg = SkipSegmentRepository.parseChapterSkipSegment(
-                            chapterTitle = entry.chapterId,
-                            startMs = entry.startTimeMs.toLong(),
-                            endMs = entry.endTimeMs.toLong()
+                            chapterTitle = chapTitle,
+                            startMs = chapStart,
+                            endMs = chapEnd
                         )
                         if (seg != null) {
                             skipSegments = (skipSegments + seg).distinctBy { "${it.label}_${it.startMs / 1000}" }
@@ -919,6 +1004,9 @@ fun PlayerHudScreen(
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
             .addOverride(TrackSelectionOverride(group.mediaTrackGroup, choice.trackIndex))
             .build()
+        val lang = group.getTrackFormat(choice.trackIndex).language?.takeIf { it.isNotBlank() } ?: choice.label
+        val prevMem = BackendPreferences.loadTitleTrackMemory(context, title.id) ?: TitleTrackMemory()
+        BackendPreferences.saveTitleTrackMemory(context, title.id, prevMem.copy(audioLang = lang))
         activeTrackSheet = TrackSheetMode.NONE
     }
 
@@ -950,12 +1038,14 @@ fun PlayerHudScreen(
 
     fun applySubtitleTrack(choice: TrackChoice?) {
         val player = exoPlayer ?: return
+        val prevMem = BackendPreferences.loadTitleTrackMemory(context, title.id) ?: TitleTrackMemory()
         if (choice == null) {
             subtitlesDisabled = true
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .build()
+            BackendPreferences.saveTitleTrackMemory(context, title.id, prevMem.copy(subDisabled = true))
         } else {
             val group = player.currentTracks.groups.getOrNull(choice.groupIndex) ?: return
             subtitlesDisabled = false
@@ -964,6 +1054,8 @@ fun PlayerHudScreen(
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .addOverride(TrackSelectionOverride(group.mediaTrackGroup, choice.trackIndex))
                 .build()
+            val lang = group.getTrackFormat(choice.trackIndex).language?.takeIf { it.isNotBlank() } ?: choice.label
+            BackendPreferences.saveTitleTrackMemory(context, title.id, prevMem.copy(subLang = lang, subDisabled = false))
         }
         activeTrackSheet = TrackSheetMode.NONE
     }
@@ -1267,6 +1359,21 @@ fun PlayerHudScreen(
                             .pointerInput(isInPip, exoPlayer, durationMs) {
                                 if (isInPip) return@pointerInput
                                 detectTapGestures(
+                                    onPress = {
+                                        try {
+                                            tryAwaitRelease()
+                                        } finally {
+                                            if (isHoldSpeedBoost) {
+                                                isHoldSpeedBoost = false
+                                            }
+                                        }
+                                    },
+                                    onLongPress = {
+                                        if (exoPlayer != null && !isInPip && activeTrackSheet == TrackSheetMode.NONE) {
+                                            isHoldSpeedBoost = true
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                    },
                                     onTap = {
                                         if (activeTrackSheet != TrackSheetMode.NONE) {
                                             activeTrackSheet = TrackSheetMode.NONE
@@ -1283,6 +1390,7 @@ fun PlayerHudScreen(
                                         val target = (player.currentPosition + delta).coerceIn(0L, maxDur.coerceAtLeast(0L))
                                         player.seekTo(target)
                                         positionMs = target
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         seekFeedbackIsRight = isRight
                                         seekFeedbackText = if (isRight) "+10s" else "−10s"
                                         seekFeedbackTick++
@@ -1851,6 +1959,16 @@ fun PlayerHudScreen(
                             color = Color.White.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.labelSmall
                         )
+                        val chapterFracs = remember(mediaChapters, durationMs) {
+                            if (durationMs <= 0L) emptyList()
+                            else mediaChapters.mapNotNull { ch ->
+                                if (ch.startMs < 2000L) null
+                                else (ch.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                            }
+                        }
+                        val activeChapter = remember(mediaChapters, positionMs) {
+                            mediaChapters.lastOrNull { positionMs >= it.startMs && (it.endMs <= it.startMs || positionMs < it.endMs) }?.title
+                        }
                         AppleTvScrubber(
                             fraction = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
                             onSeekFraction = { frac ->
@@ -1858,6 +1976,8 @@ fun PlayerHudScreen(
                                 exoPlayer?.seekTo(target)
                                 positionMs = target
                             },
+                            chapterFractions = chapterFracs,
+                            activeChapterTitle = activeChapter,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
@@ -1935,8 +2055,10 @@ fun PlayerHudScreen(
                                 color = Color.White.copy(alpha = 0.86f),
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            val effectiveBadges = remember(title.badges, title.sourceType, selectedQuality, isRealHdrVideo) {
-                                if (title.sourceType == "TRAILER") {
+                            val effectiveBadges = remember(title.badges, title.sourceType, selectedQuality, isRealHdrVideo, decodedTechBadges) {
+                                if (decodedTechBadges.isNotEmpty()) {
+                                    decodedTechBadges
+                                } else if (title.sourceType == "TRAILER") {
                                     buildList {
                                         if ((selectedQuality?.height ?: 0) >= 2160) add("4K")
                                         if (isRealHdrVideo || selectedQuality?.isHdr == true) add("HDR")
@@ -2158,7 +2280,11 @@ fun PlayerHudScreen(
                         selectedQuality = selectedQuality,
                         onSelectQuality = ::applyQualityOption,
                         playbackSpeed = playbackSpeed,
-                        onSelectSpeed = { spd -> playbackSpeed = spd },
+                        onSelectSpeed = { spd ->
+                            playbackSpeed = spd
+                            val prevMem = BackendPreferences.loadTitleTrackMemory(context, title.id) ?: TitleTrackMemory()
+                            BackendPreferences.saveTitleTrackMemory(context, title.id, prevMem.copy(speed = spd))
+                        },
                         isZoomedFill = isZoomedFill,
                         onToggleAspect = {
                             isZoomedFill = !isZoomedFill
@@ -2310,6 +2436,16 @@ fun PlayerHudScreen(
                                 color = Color.White.copy(alpha = 0.85f),
                                 style = MaterialTheme.typography.labelMedium
                             )
+                            val landChapterFracs = remember(mediaChapters, durationMs) {
+                                if (durationMs <= 0L) emptyList()
+                                else mediaChapters.mapNotNull { ch ->
+                                    if (ch.startMs < 2000L) null
+                                    else (ch.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                                }
+                            }
+                            val landActiveChapter = remember(mediaChapters, positionMs) {
+                                mediaChapters.lastOrNull { positionMs >= it.startMs && (it.endMs <= it.startMs || positionMs < it.endMs) }?.title
+                            }
                             AppleTvScrubber(
                                 fraction = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
                                 onSeekFraction = { frac ->
@@ -2317,6 +2453,8 @@ fun PlayerHudScreen(
                                     exoPlayer?.seekTo(target)
                                     positionMs = target
                                 },
+                                chapterFractions = landChapterFracs,
+                                activeChapterTitle = landActiveChapter,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
@@ -2404,7 +2542,11 @@ fun PlayerHudScreen(
                     selectedQuality = selectedQuality,
                     onSelectQuality = ::applyQualityOption,
                     playbackSpeed = playbackSpeed,
-                    onSelectSpeed = { spd -> playbackSpeed = spd },
+                    onSelectSpeed = { spd ->
+                            playbackSpeed = spd
+                            val prevMem = BackendPreferences.loadTitleTrackMemory(context, title.id) ?: TitleTrackMemory()
+                            BackendPreferences.saveTitleTrackMemory(context, title.id, prevMem.copy(speed = spd))
+                        },
                     isZoomedFill = isZoomedFill,
                     onToggleAspect = {
                         isZoomedFill = !isZoomedFill
@@ -2476,7 +2618,8 @@ fun PlayerHudScreen(
                             .clip(AppleTVRadii.Pill)
                             .background(Color(0xFF1C1C1E).copy(alpha = 0.86f))
                             .border(0.9.dp, Color.White.copy(alpha = 0.32f), AppleTVRadii.Pill)
-                            .clickable {
+                            .clickable(role = Role.Button) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 exoPlayer?.seekTo(seg.endMs)
                                 positionMs = seg.endMs
                                 hudInteractionTick++
@@ -2497,6 +2640,31 @@ fun PlayerHudScreen(
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
+                }
+            }
+
+            // v32: Floating translucent top-center "2× Speed" capsule while holding video surface
+            AnimatedVisibility(
+                visible = isHoldSpeedBoost && !isInPip,
+                enter = fadeIn(AppleTVMotion.quickTween()),
+                exit = fadeOut(AppleTVMotion.quickTween()),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(AppleTVRadii.Pill)
+                        .background(Color(0xFF1C1C1E).copy(alpha = 0.86f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.28f), AppleTVRadii.Pill)
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "2× Speed",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    )
                 }
             }
 
@@ -2630,6 +2798,8 @@ fun PlayerHudScreen(
 private fun AppleTvScrubber(
     fraction: Float,
     onSeekFraction: (Float) -> Unit,
+    chapterFractions: List<Float> = emptyList(),
+    activeChapterTitle: String? = null,
     modifier: Modifier = Modifier
 ) {
     var trackWidthPx by remember { mutableIntStateOf(1) }
@@ -2641,44 +2811,82 @@ private fun AppleTvScrubber(
         label = "scrub_h"
     )
 
-    Box(
-        modifier = modifier
-            .height(26.dp)
-            .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val frac = (offset.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
-                    onSeekFraction(frac)
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { isScrubbing = true },
-                    onDragEnd = { isScrubbing = false },
-                    onDragCancel = { isScrubbing = false },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        val frac = (change.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
-                        onSeekFraction(frac)
-                    }
-                )
-            },
-        contentAlignment = Alignment.CenterStart
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        AnimatedVisibility(
+            visible = isScrubbing && !activeChapterTitle.isNullOrBlank(),
+            enter = fadeIn(AppleTVMotion.quickTween()),
+            exit = fadeOut(AppleTVMotion.quickTween())
+        ) {
+            Text(
+                text = activeChapterTitle.orEmpty(),
+                color = Color.White.copy(alpha = 0.92f),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(bottom = 4.dp)
+                    .clip(AppleTVRadii.Pill)
+                    .background(Color(0xFF1C1C1E).copy(alpha = 0.82f))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(barHeight)
-                .clip(AppleTVRadii.Pill)
-                .background(Color.White.copy(alpha = 0.24f))
+                .height(26.dp)
+                .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
+                        onSeekFraction(frac)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { isScrubbing = true },
+                        onDragEnd = { isScrubbing = false },
+                        onDragCancel = { isScrubbing = false },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val frac = (change.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
+                            onSeekFraction(frac)
+                        }
+                    )
+                },
+            contentAlignment = Alignment.CenterStart
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(clamped.coerceAtLeast(0.015f))
+                    .fillMaxWidth()
                     .height(barHeight)
                     .clip(AppleTVRadii.Pill)
-                    .background(Color.White)
-            )
+                    .background(Color.White.copy(alpha = 0.24f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(clamped.coerceAtLeast(0.015f))
+                        .height(barHeight)
+                        .clip(AppleTVRadii.Pill)
+                        .background(Color.White)
+                )
+                if (chapterFractions.isNotEmpty()) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val notchW = 2.dp.toPx()
+                        chapterFractions.forEach { rawFrac ->
+                            val x = (rawFrac.coerceIn(0.01f, 0.99f) * size.width)
+                            drawLine(
+                                color = Color.Black.copy(alpha = 0.65f),
+                                start = Offset(x, 0f),
+                                end = Offset(x, size.height),
+                                strokeWidth = notchW
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

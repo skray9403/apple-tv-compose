@@ -186,8 +186,20 @@ fun AudioLanguageSubPage(
     onBack: () -> Unit
 ) {
     val colors = LocalAppleTVColors.current
+    val context = LocalContext.current
+    var preferredAudio by remember {
+        mutableStateOf(
+            BackendPreferences.loadPreferredAudioLang(context).ifBlank { appState.audioLanguage }
+        )
+    }
+    var preferredSub by remember {
+        mutableStateOf(BackendPreferences.loadPreferredSubLang(context))
+    }
+    val subLanguageOptions = remember {
+        listOf("Off", "English", "Hindi", "Japanese", "Korean", "Spanish")
+    }
     Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
-        SubPageTopBar(title = "Audio Language", scrollFraction = 1f, showCast = false, showShare = false, onBack = onBack)
+        SubPageTopBar(title = "Audio & Subtitles", scrollFraction = 1f, showCast = false, showShare = false, onBack = onBack)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = AppleTVDimensions.ScreenHorizontalPadding, vertical = 14.dp),
@@ -195,7 +207,7 @@ fun AudioLanguageSubPage(
         ) {
             item(key = "audio_lang_desc") {
                 Text(
-                    text = "If you choose Auto, videos will automatically play in the original language or your preferred device language.",
+                    text = "Preferred Audio Language — if you choose Auto, videos play in the original language. Per-title switches are remembered automatically.",
                     color = colors.secondaryText,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 8.dp)
@@ -206,10 +218,37 @@ fun AudioLanguageSubPage(
                     AppleTVCatalog.audioLanguageOptions.forEachIndexed { idx, lang ->
                         RadioOptionRow(
                             title = lang,
-                            selected = appState.audioLanguage == lang,
-                            onClick = { appState.audioLanguage = lang }
+                            selected = preferredAudio == lang,
+                            onClick = {
+                                preferredAudio = lang
+                                appState.audioLanguage = lang
+                                BackendPreferences.savePreferredAudioLang(context, lang)
+                            }
                         )
                         if (idx < AppleTVCatalog.audioLanguageOptions.lastIndex) SettingsInsetDivider()
+                    }
+                }
+            }
+            item(key = "sub_lang_desc") {
+                Text(
+                    text = "Preferred Subtitle Language — automatically selects matching embedded subtitles when available.",
+                    color = colors.secondaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp)
+                )
+            }
+            item(key = "sub_lang_list") {
+                Column(modifier = Modifier.fillMaxWidth().clip(AppleTVRadii.GroupedCard).background(colors.groupedCardBg)) {
+                    subLanguageOptions.forEachIndexed { idx, lang ->
+                        RadioOptionRow(
+                            title = lang,
+                            selected = preferredSub == lang,
+                            onClick = {
+                                preferredSub = lang
+                                BackendPreferences.savePreferredSubLang(context, lang)
+                            }
+                        )
+                        if (idx < subLanguageOptions.lastIndex) SettingsInsetDivider()
                     }
                 }
             }
