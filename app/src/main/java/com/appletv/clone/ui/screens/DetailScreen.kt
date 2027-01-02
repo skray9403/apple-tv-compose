@@ -36,6 +36,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.LaunchedEffect
 import com.appletv.clone.ui.theme.AmbientColorExtractor
 import com.appletv.clone.ui.components.HeroPreviewOverlay
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -260,8 +263,8 @@ fun DetailScreen(
                     animationSpec = tween(durationMillis = if (detailReducedMotion) 0 else 450),
                     label = "detail_hero_ambient"
                 )
-                val leadTrailerKey = remember(playableTrailers.size, resolvedTitle.id) {
-                    playableTrailers.firstOrNull { !it.youtubeKey.isNullOrBlank() }?.youtubeKey
+                val leadTrailerKey = remember(resolvedTitle.trailers.size, resolvedTitle.id) {
+                    resolvedTitle.trailers.firstOrNull { !it.youtubeKey.isNullOrBlank() }?.youtubeKey
                 }
                 val detailHeroVisible by remember {
                     derivedStateOf {
@@ -633,7 +636,7 @@ fun DetailScreen(
                             ModalBottomSheet(
                                 onDismissRequest = { showSeasonMenu = false },
                                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                                containerColor = colors.sheetBg,
+                                containerColor = colors.popoverBg,
                                 contentColor = colors.primaryText,
                                 shape = AppleTVRadii.SheetTop
                             ) {
