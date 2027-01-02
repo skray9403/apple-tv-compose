@@ -311,28 +311,38 @@ fun DetailScreen(
                             )
                         }
                         Spacer(Modifier.height(16.dp))
+                        val heroPlayEpisode = seasonEpisodes.firstOrNull()
+                        val hasPlayableHeroSource = remember(resolvedTitle.id, resolvedTitle.localUri, heroPlayEpisode?.id, heroPlayEpisode?.localUri, appState.offlineDownloads.size) {
+                            appState.resolveOfflineLocalUri(resolvedTitle.id, heroPlayEpisode?.id) != null ||
+                                !heroPlayEpisode?.localUri.isNullOrBlank() ||
+                                !resolvedTitle.localUri.isNullOrBlank()
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            val playBg = if (hasPlayableHeroSource) Color.White else Color.White.copy(alpha = 0.22f)
+                            val playFg = if (hasPlayableHeroSource) Color.Black else Color.White.copy(alpha = 0.45f)
                             Row(
                                 modifier = Modifier
                                     .height(48.dp)
-                                    .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                                    .then(if (hasPlayableHeroSource) Modifier.applePressScale(AppleTVMotion.PILL_PRESS_SCALE) else Modifier)
                                     .clip(AppleTVRadii.Pill)
-                                    .background(Color.White)
-                                    .clickable { onPlayEpisode(title, seasonEpisodes.firstOrNull()) }
+                                    .background(playBg)
+                                    .clickable(enabled = hasPlayableHeroSource, role = Role.Button) {
+                                        onPlayEpisode(title, heroPlayEpisode)
+                                    }
                                     .padding(horizontal = 24.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_sf_play_fill),
-                                    contentDescription = null,
-                                    tint = Color.Black,
+                                    contentDescription = if (hasPlayableHeroSource) "Play" else "Not Available to Play",
+                                    tint = playFg,
                                     modifier = Modifier.size(20.dp)
                                 )
-                                if (displayResumeProgress > 0f && displayResumeRemaining != null) {
+                                if (hasPlayableHeroSource && displayResumeProgress > 0f && displayResumeRemaining != null) {
                                     Box(
                                         modifier = Modifier
                                             .width(54.dp)
@@ -350,13 +360,13 @@ fun DetailScreen(
                                     }
                                     Text(
                                         text = displayResumeRemaining,
-                                        color = Color.Black,
+                                        color = playFg,
                                         style = MaterialTheme.typography.labelLarge
                                     )
                                 } else {
                                     Text(
                                         text = title.resumeLabel,
-                                        color = Color.Black,
+                                        color = playFg,
                                         style = MaterialTheme.typography.labelLarge
                                     )
                                 }
@@ -1190,13 +1200,14 @@ private fun ExtraClipCard(
                 .fillMaxWidth()
                 .height(AppleTVDimensions.TrailerCardHeight)
                 .clip(AppleTVRadii.PrimaryCard)
+                .border(0.5.dp, Color.White.copy(alpha = 0.08f), AppleTVRadii.PrimaryCard)
         ) {
             CinematicArtworkCanvas(
                 primary = clip.accentTop,
                 secondary = clip.accentBottom,
                 highlight = Color.White.copy(alpha = 0.2f),
                 modifier = Modifier.fillMaxSize(),
-                imageUrl = clip.youtubeKey?.takeIf { it.isNotBlank() }?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
+                imageUrl = clip.youtubeKey?.takeIf { it.isNotBlank() }?.let { "https://img.youtube.com/vi/$it/mqdefault.jpg" }
             )
             Box(
                 modifier = Modifier
@@ -1407,6 +1418,39 @@ private fun MultiSourceRatingsStrip(ratings: TitleRatingsBundle) {
                         )
                         Text(
                             text = if (isFresh) "Fresh" else "Rotten",
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+
+            ratings.letterboxdScore?.let { lb ->
+                item(key = "pill_letterboxd") {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.groupedCardBg)
+                            .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFF8000)))
+                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF00E054)))
+                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF40BCF4)))
+                        }
+                        Text(
+                            text = lb,
+                            color = colors.primaryText,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = if (!ratings.letterboxdVotes.isNullOrBlank()) "/5 · ${ratings.letterboxdVotes}" else "/5",
                             color = colors.secondaryText,
                             style = MaterialTheme.typography.labelSmall
                         )

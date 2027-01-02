@@ -25,12 +25,14 @@ data class TitleRatingsBundle(
     val imdbVotes: String? = null,
     val metascore: Int? = null,
     val rottenTomatoes: Int? = null,
+    val letterboxdScore: String? = null,
+    val letterboxdVotes: String? = null,
     val awards: String? = null,
     val criticQuotes: List<CriticQuote> = emptyList(),
     val sourceLabel: String = "Cinemeta"
 ) {
     val hasAnyScore: Boolean
-        get() = !imdbScore.isNullOrBlank() || metascore != null || rottenTomatoes != null
+        get() = !imdbScore.isNullOrBlank() || metascore != null || rottenTomatoes != null || !letterboxdScore.isNullOrBlank()
 }
 
 /**
@@ -61,6 +63,8 @@ object RatingsRepository {
         var imdbVotes: String? = null
         var metascore: Int? = null
         var rottenTomatoes: Int? = null
+        var letterboxdScore: String? = null
+        var letterboxdVotes: String? = null
         var awards: String? = null
         val quotes = mutableListOf<CriticQuote>()
         val sources = linkedSetOf<String>()
@@ -148,6 +152,14 @@ object RatingsRepository {
                                 if (rottenTomatoes == null) rottenTomatoes = value.toInt().coerceIn(0, 100)
                                 sources.add("RT")
                             }
+                            "letterboxd" -> {
+                                if (letterboxdScore == null && value in 0.1..5.0) {
+                                    letterboxdScore = String.format(java.util.Locale.US, "%.1f", value)
+                                    val votes = r.optLong("votes", 0L)
+                                    if (votes > 0L) letterboxdVotes = formatCompactLong(votes)
+                                    sources.add("Letterboxd")
+                                }
+                            }
                         }
                     }
                 }
@@ -188,6 +200,27 @@ object RatingsRepository {
             }
         }
 
+        // 4b. Zero-key Rotten Tomatoes JSON-LD scraper
+        if (rottenTomatoes == null) {
+            val cleanName = FilenameParser.parse(title.fileName ?: title.title).cleanTitle.ifBlank { title.title }
+            val rtScore = fetchRottenTomatoesScore(cleanName, title.year, isTv)
+            if (rtScore != null) {
+                rottenTomatoes = rtScore
+                sources.add("RT")
+            }
+        }
+
+        // 4c. Zero-key Letterboxd JSON-LD scraper (movies / TMDB ID redirect + slug fallback)
+        if (letterboxdScore == null && !isTv) {
+            val cleanName = FilenameParser.parse(title.fileName ?: title.title).cleanTitle.ifBlank { title.title }
+            val lbResult = fetchLetterboxdRating(title.tmdbId, cleanName, title.year)
+            if (lbResult != null) {
+                letterboxdScore = lbResult.first
+                letterboxdVotes = lbResult.second
+                sources.add("Letterboxd")
+            }
+        }
+
         // 5. Fallback critic/audience reviews from TMDB when Metacritic quotes are unavailable
         if (quotes.isEmpty() && tmdbApiKey.isNotBlank() && title.tmdbId != null) {
             val tmdbQuotes = fetchTmdbReviews(tmdbApiKey.trim(), title.tmdbId, isTv)
@@ -201,6 +234,8 @@ object RatingsRepository {
             imdbVotes = imdbVotes,
             metascore = metascore,
             rottenTomatoes = rottenTomatoes,
+            letterboxdScore = letterboxdScore,
+            letterboxdVotes = letterboxdVotes,
             awards = awards,
             criticQuotes = quotes.distinctBy { "${it.publication}:${it.quote.take(32)}" }.take(5),
             sourceLabel = if (sources.isEmpty()) "Cinemeta" else sources.joinToString(" · ")
@@ -223,6 +258,66 @@ object RatingsRepository {
         n >= 1_000_000L -> String.format(java.util.Locale.US, "%.1fM", n / 1_000_000.0)
         n >= 1_000L -> "${n / 1_000L}K"
         else -> n.toString()
+    }
+
+    private fun toRtSlug(raw: String): String = raw.lowercase()
+        .replace("&", " and ")
+        .replace("'", "")
+        .replace("\u2019", "")
+        .replace(Regex("""[^a-z0-9]+"""), "_")
+        .trim('_')
+
+    private fun fetchRottenTomatoesScore(
+        titleName: String,
+        year: Int,
+        isTv: Boolean
+    ): Int? {
+        val slug = toRtSlug(titleName)
+        if (slug.length < 2) return null
+        val prefix = if (isTv) "tv" else "m"
+        val candidates = buildList {
+            add("https://www.rottentomatoes.com/$prefix/$slug")
+            if (year > 1900) add("https://www.rottentomatoes.com/$prefix/${slug}_$year")
+        }
+        val ratingRegex = Regex(""""ratingValue"\s*:\s*"?(\d{1,3})"?""")
+        val criticsRegex = Regex(""""criticsScore"\s*:\s*\{[^}]*"score"\s*:\s*"?(\d{1,3})"?""")
+        for (urlStr in candidates) {
+            val html = runCatching { httpGetText(urlStr, timeoutMs = 7000) }.getOrNull() ?: continue
+            if (html.length < 500) continue
+            val score = ratingRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()
+                ?: criticsRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()
+            if (score != null && score in 0..100) return score
+        }
+        return null
+    }
+
+    private fun fetchLetterboxdRating(
+        tmdbId: Int?,
+        titleName: String,
+        year: Int
+    ): Pair<String, String?>? {
+        val slug = toMetacriticSlug(titleName)
+        val candidates = buildList {
+            if (tmdbId != null && tmdbId > 0) add("https://letterboxd.com/tmdb/$tmdbId/")
+            if (slug.length >= 2) {
+                add("https://letterboxd.com/film/$slug/")
+                if (year > 1900) add("https://letterboxd.com/film/$slug-$year/")
+            }
+        }
+        val valRegex = Regex(""""ratingValue"\s*:\s*([0-5](?:\.\d+)?)""")
+        val cntRegex = Regex(""""ratingCount"\s*:\s*(\d+)""")
+        for (urlStr in candidates) {
+            val html = runCatching { httpGetText(urlStr, timeoutMs = 7000) }.getOrNull() ?: continue
+            if (html.length < 500) continue
+            val rawVal = valRegex.find(html)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
+            if (rawVal in 0.1..5.0) {
+                val formatted = String.format(java.util.Locale.US, "%.1f", rawVal)
+                val votes = cntRegex.find(html)?.groupValues?.get(1)?.toLongOrNull()
+                    ?.takeIf { it > 0L }?.let { formatCompactLong(it) }
+                return formatted to votes
+            }
+        }
+        return null
     }
 
     private fun toMetacriticSlug(raw: String): String = raw.lowercase()
