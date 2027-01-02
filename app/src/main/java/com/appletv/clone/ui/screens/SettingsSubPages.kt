@@ -2,6 +2,8 @@ package com.appletv.clone.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -544,6 +546,7 @@ fun DataSourcesSubPage(
     var traktTokenInput by remember { mutableStateOf(BackendPreferences.loadTraktAccessToken(context)) }
     var activeTraktCode by remember { mutableStateOf<TraktDeviceCode?>(null) }
     var traktPollJob by remember { mutableStateOf<Job?>(null) }
+    var revealSecrets by remember { mutableStateOf(false) }
     var stremioUrlInput by remember { mutableStateOf("") }
     var serverTypeInput by remember { mutableStateOf(MediaServerType.JELLYFIN) }
     var serverNameInput by remember { mutableStateOf("") }
@@ -619,6 +622,35 @@ fun DataSourcesSubPage(
             ),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            item(key = "secrets_reveal_toggle") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (revealSecrets) "Credentials visible" else "Credentials masked",
+                        color = colors.secondaryText,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 38.dp)
+                            .minimumInteractiveComponentSize()
+                            .clip(AppleTVRadii.Pill)
+                            .background(if (revealSecrets) colors.accentBlue else colors.groupedCardBg)
+                            .clickable(role = Role.Button) { revealSecrets = !revealSecrets }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (revealSecrets) "Hide Keys" else "Show Keys",
+                            color = if (revealSecrets) Color.White else colors.primaryText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
             item(key = "tmdb_section") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsSectionHeader("TMDB API v3 / READ ACCESS TOKEN")
@@ -654,7 +686,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = tmdbInput,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation(),
                                 onValueChange = { tmdbInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -699,7 +731,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = omdbInput,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation(),
                                 onValueChange = { omdbInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -719,7 +751,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = mdblistInput,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation(),
                                 onValueChange = { mdblistInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -825,10 +857,11 @@ fun DataSourcesSubPage(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(40.dp)
+                                .heightIn(min = 46.dp)
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(colors.background)
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     runCatching {
                                         val intent = Intent(
                                             Intent.ACTION_VIEW,
@@ -857,7 +890,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = driveTokenInput,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation(),
                                 onValueChange = { driveTokenInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -877,7 +910,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = driveRefreshInput,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation(),
                                 onValueChange = { driveRefreshInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -916,7 +949,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = driveClientSecretInput,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation(),
                                 onValueChange = { driveClientSecretInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -1050,7 +1083,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = traktClientSecretInput,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation(),
                                 onValueChange = { traktClientSecretInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -1070,7 +1103,7 @@ fun DataSourcesSubPage(
                             }
                             BasicTextField(
                                 value = traktTokenInput,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation(),
                                 onValueChange = { traktTokenInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.primaryText),
@@ -1106,10 +1139,11 @@ fun DataSourcesSubPage(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(42.dp)
+                                    .heightIn(min = 46.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFFED1C24))
-                                    .clickable {
+                                    .clickable(role = Role.Button) {
                                         BackendPreferences.saveTraktConfig(context, traktClientIdInput, traktClientSecretInput, traktTokenInput)
                                         traktPollJob?.cancel()
                                         traktPollJob = scope.launch {
@@ -1150,10 +1184,11 @@ fun DataSourcesSubPage(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(42.dp)
+                                    .heightIn(min = 46.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(colors.background)
-                                    .clickable(enabled = !appState.isSyncingTrakt) {
+                                    .clickable(enabled = !appState.isSyncingTrakt, role = Role.Button) {
                                         BackendPreferences.saveTraktConfig(context, traktClientIdInput, traktClientSecretInput, traktTokenInput)
                                         appState.loadBackendPrefs(context)
                                         scope.launch { appState.syncTraktWatchlist(context) }
@@ -1390,7 +1425,7 @@ fun DataSourcesSubPage(
                         }
                         OutlinedTextField(
                             value = serverPassOrTokenInput,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation(),
                             onValueChange = { serverPassOrTokenInput = it },
                             placeholder = {
                                 Text(

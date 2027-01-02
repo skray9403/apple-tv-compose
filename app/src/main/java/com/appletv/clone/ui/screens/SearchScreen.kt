@@ -6,6 +6,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -188,11 +190,12 @@ fun SearchScreen(
                 )
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .size(32.dp)
                         .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                         .clip(CircleShape)
                         .background(Color(0xFF8E8E93))
-                        .clickable { onOpenSettings() },
+                        .clickable(role = Role.Button) { onOpenSettings() },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("SK", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -285,10 +288,11 @@ fun SearchScreen(
                 ) {
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(backDiscColor)
-                            .clickable {
+                            .clickable(role = Role.Button) {
                                 query = ""
                                 isSearchActive = false
                             },
@@ -327,9 +331,10 @@ fun SearchScreen(
                             contentDescription = "Clear",
                             tint = colors.secondaryText,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .clickable { query = "" }
+                                .clickable(role = Role.Button) { query = "" }
                                 .padding(6.dp)
                         )
                     }

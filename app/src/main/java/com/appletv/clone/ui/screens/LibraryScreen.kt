@@ -201,11 +201,12 @@ fun LibraryScreen(
                 }
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .size(32.dp)
                         .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                         .clip(CircleShape)
                         .background(Color(0xFF8E8E93))
-                        .clickable { onOpenSettings() },
+                        .clickable(role = Role.Button) { onOpenSettings() },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("SK", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)

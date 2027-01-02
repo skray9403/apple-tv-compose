@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -473,7 +474,8 @@ fun DetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { showMoreSynopsisSheet = true },
+                                .minimumInteractiveComponentSize()
+                                .clickable(role = Role.Button) { showMoreSynopsisSheet = true },
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Text(

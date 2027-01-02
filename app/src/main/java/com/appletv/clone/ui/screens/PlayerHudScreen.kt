@@ -30,6 +30,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -1399,7 +1402,7 @@ fun PlayerHudScreen(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.14f))
-                                    .clickable { appState.seekCastTo(castScope, (activeCastSession.positionSec - 15L).coerceAtLeast(0L)) },
+                                    .clickable(role = Role.Button) { appState.seekCastTo(castScope, (activeCastSession.positionSec - 15L).coerceAtLeast(0L)) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1414,7 +1417,7 @@ fun PlayerHudScreen(
                                     .size(52.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF0A84FF))
-                                    .clickable { appState.toggleCastPlayPause(castScope) },
+                                    .clickable(role = Role.Button) { appState.toggleCastPlayPause(castScope) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1431,7 +1434,7 @@ fun PlayerHudScreen(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.14f))
-                                    .clickable { appState.seekCastTo(castScope, activeCastSession.positionSec + 15L) },
+                                    .clickable(role = Role.Button) { appState.seekCastTo(castScope, activeCastSession.positionSec + 15L) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1446,7 +1449,7 @@ fun PlayerHudScreen(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFFFF453A).copy(alpha = 0.25f))
-                                    .clickable { appState.disconnectCast(castScope) },
+                                    .clickable(role = Role.Button) { appState.disconnectCast(castScope) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1735,6 +1738,7 @@ fun PlayerHudScreen(
                             iconRes = R.drawable.ic_sf_cast,
                             contentDescription = "Cast",
                             size = 38.dp,
+                            iconTint = if (activeCastSession != null) Color(0xFF0A84FF) else Color.White,
                             onClick = { appState.showCastSheet = true }
                         )
                         PlayerCircleButton(
@@ -2558,11 +2562,12 @@ fun PlayerHudScreen(
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(36.dp)
+                                    .heightIn(min = 38.dp)
+                                    .minimumInteractiveComponentSize()
                                     .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                                     .clip(AppleTVRadii.Pill)
                                     .background(Color.White)
-                                    .clickable {
+                                    .clickable(role = Role.Button) {
                                         appState.activeOverlay = com.appletv.clone.data.AppOverlay.Player(title, nxt)
                                     },
                                 verticalAlignment = Alignment.CenterVertically,
@@ -2583,10 +2588,11 @@ fun PlayerHudScreen(
                             }
                             Box(
                                 modifier = Modifier
-                                    .height(36.dp)
+                                    .heightIn(min = 38.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(AppleTVRadii.Pill)
                                     .background(Color.White.copy(alpha = 0.14f))
-                                    .clickable { upNextDismissed = true }
+                                    .clickable(role = Role.Button) { upNextDismissed = true }
                                     .padding(horizontal = 14.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -3112,11 +3118,12 @@ private fun HudTogglePill(
 ) {
     Box(
         modifier = Modifier
-            .height(34.dp)
+            .heightIn(min = 38.dp)
+            .minimumInteractiveComponentSize()
             .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
             .clip(AppleTVRadii.Pill)
             .background(if (active) Color.White else Color(0xFF28282B).copy(alpha = 0.88f))
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -3134,23 +3141,25 @@ private fun PlayerCircleButton(
     contentDescription: String,
     size: Dp = 42.dp,
     containerAlpha: Float = 0.82f,
+    iconTint: Color = Color.White,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(size)
             .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
             .clip(CircleShape)
             .background(Color(0xFF28282B).copy(alpha = containerAlpha))
             .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-            .clickable { onClick() },
+            .clickable(role = Role.Button) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = contentDescription,
-            tint = Color.White,
+            tint = iconTint,
             modifier = Modifier.size(size * 0.48f)
         )
     }
