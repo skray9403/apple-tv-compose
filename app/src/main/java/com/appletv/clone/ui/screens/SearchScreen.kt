@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -191,14 +192,23 @@ fun SearchScreen(
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(32.dp)
-                        .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
-                        .clip(CircleShape)
-                        .background(Color(0xFF8E8E93))
-                        .clickable(role = Role.Button) { onOpenSettings() },
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onOpenSettings() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("SK", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                            .clip(CircleShape)
+                            .background(Color(0xFF8E8E93)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("SK", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
                 }
             }
 
@@ -289,21 +299,30 @@ fun SearchScreen(
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(backDiscColor)
-                            .clickable(role = Role.Button) {
+                            .clickable(
+                                role = Role.Button,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
                                 query = ""
                                 isSearchActive = false
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_sf_arrow_back),
-                            contentDescription = "Back",
-                            tint = colors.primaryText,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(backDiscColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sf_arrow_back),
+                                contentDescription = "Back",
+                                tint = colors.primaryText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
@@ -326,17 +345,23 @@ fun SearchScreen(
                         )
                     }
                     if (query.isNotEmpty()) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_sf_xmark),
-                            contentDescription = "Clear",
-                            tint = colors.secondaryText,
+                        Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) { query = "" }
-                                .padding(6.dp)
-                        )
+                                .clickable(
+                                    role = Role.Button,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { query = "" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sf_xmark),
+                                contentDescription = "Clear",
+                                tint = colors.secondaryText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
                 Box(

@@ -3148,20 +3148,29 @@ private fun PlayerCircleButton(
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .size(size)
-            .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
-            .clip(CircleShape)
-            .background(Color(0xFF28282B).copy(alpha = containerAlpha))
-            .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-            .clickable(role = Role.Button) { onClick() },
+            .clickable(
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = contentDescription,
-            tint = iconTint,
-            modifier = Modifier.size(size * 0.48f)
-        )
+        Box(
+            modifier = Modifier
+                .size(size)
+                .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                .clip(CircleShape)
+                .background(Color(0xFF28282B).copy(alpha = containerAlpha))
+                .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier.size(size * 0.48f)
+            )
+        }
     }
 }
 

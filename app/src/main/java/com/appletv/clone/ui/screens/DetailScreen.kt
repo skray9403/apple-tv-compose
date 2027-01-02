@@ -831,7 +831,7 @@ fun DetailScreen(
                 title = title.title,
                 scrollFraction = topBarScrollFraction,
                 showCast = true,
-                showDownload = true,
+                showDownload = false,
                 showShare = true,
                 onBack = onBack,
                 onCast = { appState.showCastSheet = true },
@@ -1178,66 +1178,66 @@ private fun ExtraClipCard(
     isLoading: Boolean = false,
     onClick: () -> Unit
 ) {
-    Box(
+    val colors = LocalAppleTVColors.current
+    Column(
         modifier = Modifier
             .width(AppleTVDimensions.Shelf16x9Width)
-            .height(AppleTVDimensions.TrailerCardHeight)
             .applePressScale()
-            .clip(AppleTVRadii.PrimaryCard)
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
     ) {
-        CinematicArtworkCanvas(
-            primary = clip.accentTop,
-            secondary = clip.accentBottom,
-            highlight = Color.White.copy(alpha = 0.2f),
-            modifier = Modifier.fillMaxSize(),
-            imageUrl = clip.youtubeKey?.takeIf { it.isNotBlank() }?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
-        )
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.55f to Color.Black.copy(alpha = 0.35f),
-                        1.0f to Color.Black.copy(alpha = 0.88f)
-                    )
-                )
-        )
-        if (isLoading) {
+                .fillMaxWidth()
+                .height(AppleTVDimensions.TrailerCardHeight)
+                .clip(AppleTVRadii.PrimaryCard)
+        ) {
+            CinematicArtworkCanvas(
+                primary = clip.accentTop,
+                secondary = clip.accentBottom,
+                highlight = Color.White.copy(alpha = 0.2f),
+                modifier = Modifier.fillMaxSize(),
+                imageUrl = clip.youtubeKey?.takeIf { it.isNotBlank() }?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
+            )
             Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(44.dp)
+                    .align(Alignment.BottomStart)
+                    .padding(10.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.62f)),
+                    .background(Color.Black.copy(alpha = 0.58f)),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 2.5.dp,
-                    modifier = Modifier.size(22.dp)
-                )
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                } else {
+                    Icon(
+                        painterResource(R.drawable.ic_sf_play_fill),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
             }
         }
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(12.dp)
-        ) {
-            Text(
-                text = clip.title,
-                color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(painterResource(R.drawable.ic_sf_play_fill), contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                Text(clip.durationLabel, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
-            }
-        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = clip.title,
+            color = colors.primaryText,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = clip.durationLabel,
+            color = colors.secondaryText,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1
+        )
     }
 }
 

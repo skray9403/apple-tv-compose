@@ -314,49 +314,83 @@ fun AppleTVHomeTopBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (showMute && collapseProgress < 0.4f) {
-                Icon(
-                    painter = painterResource(if (isMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high),
-                    contentDescription = if (isMuted) "Unmute" else "Mute",
-                    tint = Color.White,
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onToggleMute() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(if (isMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high),
+                            contentDescription = if (isMuted) "Unmute" else "Mute",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(
+                        role = Role.Button,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onCast() },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .applePressScale(0.92f)
+                        .clip(CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sf_cast),
+                        contentDescription = "Start Casting",
+                        tint = fgColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(
+                        role = Role.Button,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onOpenSettings() },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
                     modifier = Modifier
                         .size(32.dp)
+                        .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.35f))
-                        .minimumInteractiveComponentSize().clickable(role = Role.Button) { onToggleMute() }
-                        .padding(6.dp)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .applePressScale(0.92f)
-                    .clip(CircleShape)
-                    .minimumInteractiveComponentSize().clickable(role = Role.Button) { onCast() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_sf_cast),
-                    contentDescription = "Start Casting",
-                    tint = fgColor,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
-                    .clip(CircleShape)
-                    .background(Color(0xFF8E8E93))
-                    .minimumInteractiveComponentSize().clickable(role = Role.Button) { onOpenSettings() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "SK",
-                    color = Color.White,
-                    fontFamily = SFProRoundedFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                )
+                        .background(Color(0xFF8E8E93)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "SK",
+                        color = Color.White,
+                        fontFamily = SFProRoundedFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
             }
         }
     }
@@ -380,12 +414,21 @@ fun SubPageTopBar(
     val colors = LocalAppleTVColors.current
     val f = scrollFraction.coerceIn(0f, 1f)
     val fgColor = lerp(Color.White, colors.primaryText, f)
-    val scrolledDisc = if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFEBEBF0)
+    val scrolledDisc = if (colors.isDark) Color(0xFF1C1C1E) else Color(0xFFEBEBF0)
     val discColor = lerp(
         Color.Black.copy(alpha = 0.26f),
         scrolledDisc,
         f
     )
+    val rightActionCount = (if (showCast) 1 else 0) +
+        (if (showDownload) 1 else 0) +
+        (if (showShare) 1 else 0) +
+        (if (!trailingActionLabel.isNullOrBlank()) 1 else 0)
+    val titleSafeHorizontalPadding = when {
+        rightActionCount >= 3 -> 148.dp
+        rightActionCount == 2 -> 104.dp
+        else -> 60.dp
+    }
 
     Box(
         modifier = modifier
@@ -393,74 +436,105 @@ fun SubPageTopBar(
             .background(colors.background.copy(alpha = f))
             .statusBarsPadding()
             .height(54.dp)
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 10.dp)
     ) {
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .size(38.dp)
-                .applePressScale(0.92f)
-                .clip(CircleShape)
-                .background(discColor)
-                .minimumInteractiveComponentSize().clickable(role = Role.Button) { onBack() },
+                .minimumInteractiveComponentSize()
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onBack() },
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_sf_arrow_back),
-                contentDescription = "Back",
-                tint = fgColor,
-                modifier = Modifier.size(20.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .applePressScale(0.92f)
+                    .clip(CircleShape)
+                    .background(discColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_sf_arrow_back),
+                    contentDescription = "Back",
+                    tint = fgColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         Text(
             text = title,
             color = colors.primaryText,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .align(Alignment.Center)
+                .padding(horizontal = titleSafeHorizontalPadding)
                 .alpha(f)
         )
         Row(
             modifier = Modifier.align(Alignment.CenterEnd),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (showCast) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .applePressScale(0.92f)
-                        .clip(CircleShape)
-                        .background(discColor)
-                        .minimumInteractiveComponentSize().clickable(role = Role.Button) { onCast() },
+                        .minimumInteractiveComponentSize()
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onCast() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_sf_cast),
-                        contentDescription = "Start Casting",
-                        tint = fgColor,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .applePressScale(0.92f)
+                            .clip(CircleShape)
+                            .background(discColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sf_cast),
+                            contentDescription = "Start Casting",
+                            tint = fgColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
             if (showDownload) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .applePressScale(0.92f)
-                        .clip(CircleShape)
-                        .background(discColor)
-                        .minimumInteractiveComponentSize().clickable(role = Role.Button) { onDownload() },
+                        .minimumInteractiveComponentSize()
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onDownload() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_sf_downloads),
-                        contentDescription = "Download",
-                        tint = fgColor,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .applePressScale(0.92f)
+                            .clip(CircleShape)
+                            .background(discColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sf_downloads),
+                            contentDescription = "Download",
+                            tint = fgColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
             if (!trailingActionLabel.isNullOrBlank()) {
@@ -470,26 +544,36 @@ fun SubPageTopBar(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier
                         .clip(AppleTVRadii.Small)
-                        .clickable { onTrailingAction() }
+                        .clickable(role = Role.Button) { onTrailingAction() }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
             }
             if (showShare) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .applePressScale(0.92f)
-                        .clip(CircleShape)
-                        .background(discColor)
-                        .minimumInteractiveComponentSize().clickable(role = Role.Button) { onShare() },
+                        .minimumInteractiveComponentSize()
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onShare() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_sf_share),
-                        contentDescription = "Share",
-                        tint = fgColor,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .applePressScale(0.92f)
+                            .clip(CircleShape)
+                            .background(discColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sf_share),
+                            contentDescription = "Share",
+                            tint = fgColor,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 }
             }
         }

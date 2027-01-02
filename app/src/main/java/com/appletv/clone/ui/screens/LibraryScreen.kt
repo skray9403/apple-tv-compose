@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -202,14 +203,23 @@ fun LibraryScreen(
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(32.dp)
-                        .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
-                        .clip(CircleShape)
-                        .background(Color(0xFF8E8E93))
-                        .clickable(role = Role.Button) { onOpenSettings() },
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onOpenSettings() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("SK", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .applePressScale(AppleTVMotion.PILL_PRESS_SCALE)
+                            .clip(CircleShape)
+                            .background(Color(0xFF8E8E93)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("SK", color = Color.White, fontFamily = SFProRoundedFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
                 }
             }
         }
