@@ -31,6 +31,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import com.appletv.clone.ui.theme.AmbientColorExtractor
+import com.appletv.clone.ui.components.HeroPreviewOverlay
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -96,6 +104,14 @@ fun HomeScreen(
                 appState.stremioCatalogShelves.flatMap { it.second }.take(3)
             ).distinctBy { it.id }.take(6)
     }
+    val homeContext = LocalContext.current
+    val homeReducedMotion = remember(homeContext) { AppleTVMotion.isReducedMotionEnabled(homeContext) }
+    var activeHeroPreviewPlaying by remember { mutableStateOf(false) }
+    val heroVisibleOnScreen by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 140
+        }
+    }
     val continueItems = appState.dynamicContinueWatchingTitles()
     val collections = remember(appState.localLibraryTitles, appState.driveLibraryTitles) {
         CollectionGrouper.groupCollections(
@@ -127,6 +143,27 @@ fun HomeScreen(
                         ) { page ->
                             val hero = heroItems[page]
                             val inWatchlist = appState.isInWatchlist(hero.id)
+                            val enrichedHero = appState.enrichedDetails[hero.id] ?: hero
+                            val heroTrailerKey = remember(enrichedHero.id, enrichedHero.trailers.size) {
+                                enrichedHero.trailers.firstOrNull { !it.youtubeKey.isNullOrBlank() }?.youtubeKey
+                            }
+                            var heroAmbient by remember(hero.id) { mutableStateOf(Color.Black) }
+                            LaunchedEffect(hero.id, hero.backdropUrl, hero.posterUrl) {
+                                heroAmbient = AmbientColorExtractor.extractAmbientColor(
+                                    context = homeContext,
+                                    imageUrl = hero.backdropUrl ?: hero.posterUrl,
+                                    fallback = Color.Black
+                                )
+                            }
+                            val animatedHeroAmbient by animateColorAsState(
+                                targetValue = heroAmbient,
+                                animationSpec = tween(durationMillis = if (homeReducedMotion) 0 else 420),
+                                label = "home_hero_ambient"
+                            )
+                            val isThisHeroFocused = pagerState.currentPage == page &&
+                                !pagerState.isScrollInProgress &&
+                                heroVisibleOnScreen &&
+                                appState.activeOverlay == null
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -139,10 +176,23 @@ fun HomeScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     imageUrl = hero.posterUrl ?: hero.backdropUrl
                                 )
+                                if (!heroTrailerKey.isNullOrBlank()) {
+                                    HeroPreviewOverlay(
+                                        youtubeKey = heroTrailerKey,
+                                        isActive = isThisHeroFocused,
+                                        isMuted = appState.heroMuted,
+                                        onPreviewPlayingChanged = { playing ->
+                                            if (pagerState.currentPage == page) {
+                                                activeHeroPreviewPlaying = playing
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(AppleTVMotion.heroScrimBrush(Color.Black))
+                                        .background(AppleTVMotion.heroScrimBrush(animatedHeroAmbient))
                                 )
                                 Column(
                                     modifier = Modifier
@@ -493,7 +543,7 @@ fun HomeScreen(
         AppleTVHomeTopBar(
             title = "Home",
             isCollapsed = isTopBarCollapsed,
-            showMute = false,
+            showMute = activeHeroPreviewPlaying && heroVisibleOnScreen,
             isMuted = appState.heroMuted,
             onToggleMute = { appState.heroMuted = !appState.heroMuted },
             onCast = { appState.showCastSheet = true },

@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 data class TmdbCatalogBundle(
@@ -26,6 +27,46 @@ object TmdbRepository {
     private const val IMG_STILL = "https://image.tmdb.org/t/p/w500"
     private const val IMG_PROFILE = "https://image.tmdb.org/t/p/w300"
     private const val IMG_LOGO = "https://image.tmdb.org/t/p/w500"
+
+    private val personPhotoCache = ConcurrentHashMap<String, String>()
+
+    suspend fun resolveMissingCastHeadshots(
+        apiKey: String,
+        members: List<CastMember>
+    ): List<CastMember> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank() || members.isEmpty()) return@withContext members
+        var lookupsRemaining = 8
+        members.map { member ->
+            if (!member.profileUrl.isNullOrBlank()) return@map member
+            val normName = member.name.trim().lowercase()
+            if (normName.length < 3) return@map member
+            val cached = personPhotoCache[normName]
+            if (cached != null) {
+                return@map if (cached.isNotBlank()) member.copy(profileUrl = cached) else member
+            }
+            if (lookupsRemaining <= 0) return@map member
+            lookupsRemaining--
+            val resolvedUrl = runCatching {
+                val enc = URLEncoder.encode(member.name.trim(), "UTF-8")
+                val json = getJson("/search/person?query=$enc", apiKey)
+                val results = json.optJSONArray("results")
+                var found = ""
+                if (results != null) {
+                    for (i in 0 until minOf(results.length(), 3)) {
+                        val obj = results.optJSONObject(i) ?: continue
+                        val path = obj.optString("profile_path").takeIf { it.isNotBlank() && it != "null" }
+                        if (path != null) {
+                            found = "$IMG_PROFILE$path"
+                            break
+                        }
+                    }
+                }
+                found
+            }.getOrDefault("")
+            personPhotoCache[normName] = resolvedUrl
+            if (resolvedUrl.isNotBlank()) member.copy(profileUrl = resolvedUrl) else member
+        }
+    }
 
     private val genreMap = mapOf(
         28 to "Action", 12 to "Adventure", 16 to "Animation", 35 to "Comedy",

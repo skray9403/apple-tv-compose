@@ -2549,11 +2549,27 @@ fun PlayerHudScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Playing in ${secsLeft}s",
+                                    text = if (isPlaying) "Playing in ${secsLeft}s" else "Paused · ${secsLeft}s left",
                                     color = Color(0xFF64D2FF),
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
+                        }
+                        val countdownFraction = (1f - (remainingMs.toFloat() / 20_000f)).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(AppleTVRadii.Pill)
+                                .background(Color.White.copy(alpha = 0.16f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(countdownFraction)
+                                    .height(3.dp)
+                                    .clip(AppleTVRadii.Pill)
+                                    .background(Color(0xFF0A84FF))
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

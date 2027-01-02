@@ -36,6 +36,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import com.appletv.clone.ui.theme.AmbientColorExtractor
+import com.appletv.clone.ui.components.HeroPreviewOverlay
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -135,6 +140,10 @@ fun DetailScreen(
                 enriched = CinemetaRepository.fetchTitleDetails(enriched ?: title).getOrNull() ?: enriched
             }
             if (enriched != null) {
+                if (key.isNotBlank() && enriched.castAndCrew.any { it.profileUrl.isNullOrBlank() }) {
+                    val patchedCast = TmdbRepository.resolveMissingCastHeadshots(key, enriched.castAndCrew)
+                    enriched = enriched.copy(castAndCrew = patchedCast)
+                }
                 appState.enrichedDetails[title.id] = enriched
             }
         }
@@ -237,6 +246,30 @@ fun DetailScreen(
             contentPadding = PaddingValues(bottom = 32.dp)
         ) {
             item(key = "detail_hero") {
+                val detailReducedMotion = remember(detailContext) { AppleTVMotion.isReducedMotionEnabled(detailContext) }
+                var ambientHeroTint by remember(resolvedTitle.id) { mutableStateOf(title.heroTint) }
+                LaunchedEffect(resolvedTitle.id, resolvedTitle.backdropUrl, resolvedTitle.posterUrl) {
+                    ambientHeroTint = AmbientColorExtractor.extractAmbientColor(
+                        context = detailContext,
+                        imageUrl = resolvedTitle.backdropUrl ?: resolvedTitle.posterUrl,
+                        fallback = title.heroTint
+                    )
+                }
+                val animatedHeroTint by animateColorAsState(
+                    targetValue = ambientHeroTint,
+                    animationSpec = tween(durationMillis = if (detailReducedMotion) 0 else 450),
+                    label = "detail_hero_ambient"
+                )
+                val leadTrailerKey = remember(playableTrailers.size, resolvedTitle.id) {
+                    playableTrailers.firstOrNull { !it.youtubeKey.isNullOrBlank() }?.youtubeKey
+                }
+                val detailHeroVisible by remember {
+                    derivedStateOf {
+                        listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 160
+                    }
+                }
+                var detailPreviewPlaying by remember { mutableStateOf(false) }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -249,11 +282,53 @@ fun DetailScreen(
                         modifier = Modifier.fillMaxSize(),
                         imageUrl = resolvedTitle.posterUrl ?: resolvedTitle.backdropUrl
                     )
+                    if (!leadTrailerKey.isNullOrBlank()) {
+                        HeroPreviewOverlay(
+                            youtubeKey = leadTrailerKey,
+                            isActive = detailHeroVisible && appState.activeOverlay == null,
+                            isMuted = appState.heroMuted,
+                            onPreviewPlayingChanged = { detailPreviewPlaying = it },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(AppleTVMotion.heroScrimBrush(title.heroTint))
+                            .background(AppleTVMotion.heroScrimBrush(animatedHeroTint))
                     )
+                    if (detailPreviewPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .statusBarsPadding()
+                                .padding(top = 60.dp, end = 12.dp)
+                                .minimumInteractiveComponentSize()
+                                .clickable(
+                                    role = Role.Button,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { appState.heroMuted = !appState.heroMuted },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.56f))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (appState.heroMuted) R.drawable.ic_sf_speaker_muted else R.drawable.ic_sf_speaker_high
+                                    ),
+                                    contentDescription = if (appState.heroMuted) "Unmute Preview" else "Mute Preview",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -554,27 +629,74 @@ fun DetailScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        DropdownMenu(
-                            expanded = showSeasonMenu,
-                            onDismissRequest = { showSeasonMenu = false },
-                            modifier = Modifier
-                                .background(colors.popoverBg)
-                                .width(156.dp)
-                        ) {
-                            for (s in 1..resolvedTitle.seasonsCount) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "Season $s",
-                                            color = if (s == selectedSeason) colors.accentBlue else colors.primaryText,
-                                            fontWeight = if (s == selectedSeason) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    onClick = {
-                                        selectedSeason = s
-                                        showSeasonMenu = false
+                        if (showSeasonMenu) {
+                            ModalBottomSheet(
+                                onDismissRequest = { showSeasonMenu = false },
+                                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                                containerColor = colors.sheetBg,
+                                contentColor = colors.primaryText,
+                                shape = AppleTVRadii.SheetTop
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding()
+                                        .padding(horizontal = 20.dp)
+                                        .padding(bottom = 28.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Seasons",
+                                        color = colors.primaryText,
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.padding(bottom = 4.dp)
+                                    )
+                                    for (s in 1..resolvedTitle.seasonsCount) {
+                                        val sEps = resolvedTitle.episodes.filter { it.seasonNumber == s }
+                                        val watchedCount = sEps.count { appState.isEpisodeWatched(it.id) }
+                                        val isCurrent = s == selectedSeason
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 50.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (isCurrent) colors.accentBlue.copy(alpha = 0.16f) else colors.groupedCardBg)
+                                                .clickable(role = Role.Button) {
+                                                    selectedSeason = s
+                                                    showSeasonMenu = false
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column {
+                                                Text(
+                                                    text = "Season $s",
+                                                    color = if (isCurrent) colors.accentBlue else colors.primaryText,
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
+                                                    )
+                                                )
+                                                if (sEps.isNotEmpty()) {
+                                                    val sub = if (watchedCount > 0) "${sEps.size} Episodes · $watchedCount Watched" else "${sEps.size} Episodes"
+                                                    Text(
+                                                        text = sub,
+                                                        color = colors.secondaryText,
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+                                            }
+                                            if (isCurrent) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_sf_checkmark),
+                                                    contentDescription = "Selected",
+                                                    tint = colors.accentBlue,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
-                                )
+                                }
                             }
                         }
                     } else {
